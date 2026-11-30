@@ -1,7 +1,7 @@
 {
   "name": "skip",
   "displayName": "SkipLang",
-  "description": "Manage Skip Language",
+  "description": "Language support for the Skip programming language (syntax highlighting, formatting, symbols, and go-to-definition)",
   "publisher": "skiplabs",
   "version": "0.0.7",
   "readme": "README.md",
@@ -15,6 +15,10 @@
     "type": "git",
     "url": "https://github.com/SkipLabs/vscode-skip.git"
   },
+  "bugs": {
+    "url": "https://github.com/SkipLabs/vscode-skip/issues"
+  },
+  "homepage": "https://github.com/SkipLabs/vscode-skip#readme",
   "license": "MIT",
   "keywords": [
     "Skip",
@@ -27,11 +31,16 @@
     "Formatters"
   ],
   "contributes": {
-    "breakpoints": [
-      {
-        "language": "skip"
+    "configuration": {
+      "title": "Skip",
+      "properties": {
+        "skip.skfmtPath": {
+          "type": "string",
+          "default": "skfmt",
+          "description": "Path to the skfmt executable used to format Skip files."
+        }
       }
-    ],
+    },
     "languages": [
       {
         "id": "skip",
@@ -53,9 +62,6 @@
       }
     ]
   },
-  "activationEvents": [
-    "onLanguage:skip"
-  ],
   "main": "./out/extension.js",
   "scripts": {
     "fmt": "npx prettier --write .",

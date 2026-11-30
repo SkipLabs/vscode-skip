@@ -21,4 +21,5 @@ jobs:
       - run: npm run compile
       - run: npm run lint
       - run: npx prettier --check .
-      - run: xvfb-run -a npm test
+      - run: xvfb-run -a npx vscode-test
+      - run: npx vsce package

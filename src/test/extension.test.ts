@@ -14,32 +14,118 @@ suite("Skip extension", () => {
     assert.strictEqual(doc.languageId, "skip");
   });
 
-  test("provides document symbols", async () => {
+  test("provides hierarchical trait, const, and type symbols", async () => {
     const doc = await vscode.workspace.openTextDocument({
       language: "skip",
-      content: "module Foo;\nclass Bar {\n  fun baz() {}\n}\nmodule end;\n",
+      content: [
+        "module Foo;",
+        "trait Greeter {",
+        "  fun greet(): String;",
+        "}",
+        "class Bar {",
+        "  fun baz() {}",
+        "}",
+        "const answer: Int = 42;",
+        "type Alias = Bar;",
+        "module end;",
+        "",
+      ].join("\n"),
     });
     const symbols = await vscode.commands.executeCommand<
-      vscode.SymbolInformation[]
+      vscode.DocumentSymbol[]
     >("vscode.executeDocumentSymbolProvider", doc.uri);
-    const names = (symbols ?? []).map((s) => s.name);
-    assert.ok(names.includes("Foo"), `missing module symbol: ${names}`);
-    assert.ok(names.includes("Bar"), `missing class symbol: ${names}`);
-    assert.ok(names.includes("baz"), `missing function symbol: ${names}`);
+    assert.ok(Array.isArray(symbols));
+    assert.strictEqual(symbols.length, 1);
+
+    const foo = symbols[0];
+    assert.ok(foo);
+    assert.strictEqual(foo.name, "Foo");
+    assert.strictEqual(foo.kind, vscode.SymbolKind.Module);
+
+    const byName = new Map(foo.children.map((child) => [child.name, child]));
+
+    const greeter = byName.get("Greeter");
+    assert.ok(greeter, "missing trait symbol Greeter");
+    assert.strictEqual(greeter.kind, vscode.SymbolKind.Interface);
+    assert.strictEqual(greeter.children.length, 1);
+    assert.strictEqual(greeter.children[0]?.name, "greet");
+    assert.strictEqual(greeter.children[0]?.kind, vscode.SymbolKind.Method);
+
+    const bar = byName.get("Bar");
+    assert.ok(bar, "missing class symbol Bar");
+    assert.strictEqual(bar.kind, vscode.SymbolKind.Class);
+    assert.strictEqual(bar.children.length, 1);
+    assert.strictEqual(bar.children[0]?.name, "baz");
+    assert.strictEqual(bar.children[0]?.kind, vscode.SymbolKind.Method);
+
+    const answer = byName.get("answer");
+    assert.ok(answer, "missing const symbol answer");
+    assert.strictEqual(answer.kind, vscode.SymbolKind.Constant);
+
+    const alias = byName.get("Alias");
+    assert.ok(alias, "missing type symbol Alias");
+    assert.strictEqual(alias.kind, vscode.SymbolKind.Struct);
   });
 
-  test("provides definitions within the same document", async () => {
+  test("resets symbol scope after module end", async () => {
     const doc = await vscode.workspace.openTextDocument({
       language: "skip",
-      content:
-        "module Foo;\nfun bar() {}\nfun main() { bar(); }\nmodule end;\n",
+      content: [
+        "module Foo;",
+        "class Inside {",
+        "  fun member() {}",
+        "}",
+        "module end;",
+        "fun outside() {}",
+        "const topConst: Int = 1;",
+        "",
+      ].join("\n"),
     });
+    const symbols = await vscode.commands.executeCommand<
+      vscode.DocumentSymbol[]
+    >("vscode.executeDocumentSymbolProvider", doc.uri);
+    assert.ok(Array.isArray(symbols));
+
+    const topNames = symbols.map((s) => s.name);
+    assert.deepStrictEqual(topNames, ["Foo", "outside", "topConst"]);
+
+    const foo = symbols[0];
+    assert.ok(foo);
+    const fooChildNames = foo.children.map((child) => child.name);
+    assert.deepStrictEqual(fooChildNames, ["Inside"]);
+    assert.strictEqual(foo.children[0]?.children[0]?.name, "member");
+    assert.strictEqual(
+      foo.children[0]?.children[0]?.kind,
+      vscode.SymbolKind.Method,
+    );
+
+    const outside = symbols[1];
+    assert.ok(outside);
+    assert.strictEqual(outside.kind, vscode.SymbolKind.Function);
+
+    const topConst = symbols[2];
+    assert.ok(topConst);
+    assert.strictEqual(topConst.kind, vscode.SymbolKind.Constant);
+  });
+
+  test("provides definitions in active file without duplicates", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder, "expected test workspace folder to be open");
+    const sampleUri = vscode.Uri.joinPath(folder.uri, "sample.sk");
+    const doc = await vscode.workspace.openTextDocument(sampleUri);
+
     const locations = await vscode.commands.executeCommand<vscode.Location[]>(
       "vscode.executeDefinitionProvider",
       doc.uri,
-      new vscode.Position(2, 14),
+      new vscode.Position(5, 3),
     );
     assert.ok(Array.isArray(locations));
-    assert.ok(locations.length >= 1, "expected at least one definition");
+    assert.strictEqual(
+      locations.length,
+      1,
+      `expected 1 definition without duplicates, got ${locations.length}`,
+    );
+    assert.strictEqual(locations[0]?.uri.toString(), doc.uri.toString());
+    assert.strictEqual(locations[0]?.range.start.line, 2);
   });
 });
