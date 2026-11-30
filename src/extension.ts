@@ -8,13 +8,12 @@ function formatSkipFile(
   token: vscode.CancellationToken,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    let cancelDisposable: vscode.Disposable | undefined;
     const child = execFile(
       skfmtPath,
       ["--assume-filename", fileName],
       { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        cancelDisposable?.dispose();
+        cancelDisposable.dispose();
         if (error) {
           const message = stderr.trim() || error.message;
           reject(new Error(message));
@@ -24,7 +23,7 @@ function formatSkipFile(
       },
     );
 
-    cancelDisposable = token.onCancellationRequested(() => {
+    const cancelDisposable = token.onCancellationRequested(() => {
       child.kill();
     });
 
