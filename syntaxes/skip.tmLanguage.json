@@ -33,7 +33,7 @@
               "name": "keyword.other.skip"
             },
             "2": {
-              "name": "entity.name.module.skip"
+              "name": "entity.name.namespace.skip"
             }
           },
           "endCaptures": {
@@ -60,10 +60,10 @@
               "name": "keyword.other.skip"
             },
             "3": {
-              "name": "entity.name.module.skip"
+              "name": "entity.name.namespace.skip"
             },
             "4": {
-              "name": "variable.other.module.skip"
+              "name": "entity.name.namespace.skip"
             }
           }
         }
@@ -100,6 +100,39 @@
     "keywords": {
       "patterns": [
         {
+          "match": "\\b(fun)[[:space:]]+([a-zA-Z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.type.skip"
+            },
+            "2": {
+              "name": "entity.name.function.skip"
+            }
+          }
+        },
+        {
+          "match": "\\b(class|trait|type)[[:space:]]+([A-Z][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.type.skip"
+            },
+            "2": {
+              "name": "entity.name.type.skip"
+            }
+          }
+        },
+        {
+          "match": "(\\.)(chill|concurrent|memoized|null|watch)\\b",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.skip"
+            },
+            "2": {
+              "name": "variable.other.member.skip"
+            }
+          }
+        },
+        {
           "match": "\\b(break|catch|continue|do|else|for|if|loop|match|return|throw|try|while|yield)\\b",
           "name": "keyword.control.skip"
         },
@@ -132,18 +165,18 @@
           "name": "keyword.other.skip"
         },
         {
-          "match": "#(?:(forEachField|forEachFunction|log|ThisClass|thisClassName)|([[:word:]]*))\\b",
+          "match": "#(?:(env|forEachField|forEachFunction|log|ThisClass|thisClassName)|([[:word:]]+))\\b",
           "captures": {
             "1": {
               "name": "keyword.other.macro.skip"
             },
             "2": {
-              "name": "source.variable.macro.skip"
+              "name": "variable.other.macro.skip"
             }
           }
         },
         {
-          "match": "(?<!\\bfun[[:space:]]+|\\.)\\b(chill|concurrent|memoized|null|watch)\\b",
+          "match": "\\b(chill|concurrent|memoized|null|watch)\\b",
           "name": "invalid.deprecated.skip"
         },
         {
@@ -154,13 +187,13 @@
       ]
     },
     "annotations": {
-      "match": "@(?:(always_inline|cpp_export|cpp_extern|cpp_runtime|debug|disasm|export|intrinsic|may_alloc|no_inline|no_return|no_throw|synonym|test|wasm_export)|([[:lower:]][[:word:]]*))\\b",
+      "match": "@(?:(alloc|allow_tracked_call|always_inline|cpp_export|cpp_extern|cpp_runtime|cpp_virtual|debug|disasm|export|gc|intrinsic|may_alloc|no_alloc|no_gc|no_inline|no_return|no_throw|synonym|test|wasm_export)|([[:lower:]][[:word:]]*))\\b",
       "captures": {
         "1": {
-          "name": "keyword.other.annotation.skip"
+          "name": "storage.type.annotation.skip"
         },
         "2": {
-          "name": "invalid.illegal.annotation.skip"
+          "name": "entity.name.tag.annotation.skip"
         }
       }
     },
@@ -224,15 +257,15 @@
           "name": "constant.language.wildcard.skip"
         },
         {
-          "match": "\\b[A-Z][a-zA-Z0-9_]*",
-          "name": "source.variable.type.skip"
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b",
+          "name": "entity.name.type.skip"
         },
         {
-          "match": "\\b[A-Za-z_][[:word:]]+\\b",
-          "name": "source.variable.skip"
+          "match": "\\b[a-z_][[:word:]]*\\b",
+          "name": "variable.other.skip"
         },
         {
-          "match": "$[[:word:]]+\\b",
+          "match": "\\$[[:word:]]+\\b",
           "name": "invalid.illegal.identifier.skip"
         }
       ]
@@ -298,8 +331,19 @@
               "include": "#characters"
             },
             {
+              "name": "meta.embedded.expression.skip",
               "begin": "(?<!\\\\)\\$\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.begin.skip"
+                }
+              },
               "end": "}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.end.skip"
+                }
+              },
               "patterns": [
                 {
                   "include": "#code"
