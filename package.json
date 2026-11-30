@@ -86,7 +86,7 @@
     "@vscode/test-electron": "^2.3.9",
     "@vscode/vsce": "^4.1.1",
     "eslint": "^8.57.0",
-    "prettier": "^3.0.3",
+    "prettier": "^3.10.1",
     "typescript": "^5.4.5"
   }
 }
