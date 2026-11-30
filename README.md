@@ -9,26 +9,31 @@ This extension brings Skip language support to VS Code, including syntax highlig
 ## Features
 
 ### 🎨 Syntax Highlighting
+
 - Syntax highlighting for `.sk` files
 - Support for Skip language constructs including modules, classes, functions, traits, and types
 - Proper highlighting of comments, strings, and operators
 
 ### 🔧 Code Formatting
+
 - Automatic code formatting using the `skfmt` tool
 - Format on save support
 - Consistent code style across your Skip projects
 
 ### 🔍 Symbol Navigation
+
 - Outline view showing all symbols in your Skip files
 - Navigate between classes, functions, modules, and other declarations
 - Hierarchical symbol organization (modules containing classes/functions)
 
 ### 🎯 Go to Definition
+
 - Jump to symbol definitions across your entire project
 - Cross-file navigation support
 - Intelligent search that excludes build artifacts and test files when appropriate
 
 ### 📝 Language Features
+
 - Comment toggling with `//` and `/* */` block comments
 - Auto-closing brackets, quotes, and parentheses
 - Proper indentation and bracket matching
@@ -36,21 +41,25 @@ This extension brings Skip language support to VS Code, including syntax highlig
 ## Installation
 
 ### From VS Code Marketplace
+
 1. Open VS Code
 2. Go to Extensions (Ctrl+Shift+X / Cmd+Shift+X)
 3. Search for "SkipLang"
 4. Click Install
 
 ### From VSIX
+
 1. Download the latest `.vsix` file from the [releases](https://github.com/SkipLabs/vscode-skip/releases)
 2. Run `code --install-extension skip-x.x.x.vsix`
 
 ## Requirements
 
 ### Required
+
 - VS Code 1.89.0 or higher
 
 ### Optional
+
 - **skfmt**: Only needed for code formatting; must be installed and available in your PATH
   - Install from: [Skip Tools](https://github.com/skiplabs/skip)
   - Verify installation: `skfmt --help`
@@ -66,10 +75,12 @@ This extension brings Skip language support to VS Code, including syntax highlig
 ## Development
 
 ### Prerequisites
+
 - Node.js 18.x or higher
 - npm or yarn
 
 ### Setup
+
 ```bash
 # Clone the repository
 git clone https://github.com/SkipLabs/vscode-skip.git
@@ -86,6 +97,7 @@ npm run test
 ```
 
 ### Available Scripts
+
 - `npm run compile` - Compile TypeScript to JavaScript
 - `npm run watch` - Watch mode for development
 - `npm run lint` - Run ESLint
@@ -94,6 +106,7 @@ npm run test
 - `npm run vscode:prepublish` - Prepare for publishing
 
 ### Contributing
+
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Make your changes
@@ -107,24 +120,29 @@ npm run test
 ### Common Issues
 
 **Extension not activating**
+
 - Ensure you're working with `.sk` files
 - Check that VS Code version is 1.89.0 or higher
 
 **Formatting not working**
+
 - Verify `skfmt` is installed: `skfmt --help`
 - Check that `skfmt` is in your system PATH
 - Look for error messages in the VS Code output panel
 
 **Go to definition not working**
+
 - Ensure your project contains `.sk` files
 - Check that files are not in excluded directories (`target/`, `tests/`)
 - Try reloading the window (Ctrl+Shift+P → "Developer: Reload Window")
 
 **Symbol outline not showing**
+
 - Verify the file contains valid Skip syntax
 - Check for syntax errors that might prevent parsing
 
 ### Getting Help
+
 - Report issues on [GitHub Issues](https://github.com/SkipLabs/vscode-skip/issues)
 - Check the [Skip Language Documentation](https://github.com/skiplabs/skip)
 
