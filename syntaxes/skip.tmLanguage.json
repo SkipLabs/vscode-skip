@@ -122,7 +122,7 @@
           }
         },
         {
-          "match": "(\\.)(chill|concurrent|memoized|null|watch)\\b",
+          "match": "(\\.)(concurrent|default)\\b",
           "captures": {
             "1": {
               "name": "punctuation.accessor.skip"
@@ -145,7 +145,7 @@
           "name": "keyword.operator.skip"
         },
         {
-          "match": "\\b(async|base(?=.+class\\b)|deferred|extends|extension|final|frozen|mutable|native|overridable|private|protected|public|readonly|static(?=[[:space:]]+[[:word:]])|untracked|uses|value)\\b",
+          "match": "\\b(async|base(?=.+class\\b)|deferred|extends|extension|final|frozen|mutable|native|nonNullable|overridable|private|protected|readonly|static(?=[[:space:]]+[[:word:]])|untracked|uses|value)\\b",
           "name": "storage.modifier.skip"
         },
         {
@@ -161,7 +161,7 @@
           "name": "keyword.other.magic.skip"
         },
         {
-          "match": "\\b(Base|Class|Concrete|from|inspect)\\b",
+          "match": "\\b(Base|Class|Concrete|default|from|inspect)\\b",
           "name": "keyword.other.skip"
         },
         {
@@ -176,7 +176,7 @@
           }
         },
         {
-          "match": "\\b(chill|concurrent|memoized|null|watch)\\b",
+          "match": "\\b(concurrent)\\b",
           "name": "invalid.deprecated.skip"
         },
         {
@@ -187,7 +187,7 @@
       ]
     },
     "annotations": {
-      "match": "@(?:(alloc|allow_tracked_call|always_inline|cpp_export|cpp_extern|cpp_runtime|cpp_virtual|debug|disasm|export|gc|intrinsic|may_alloc|no_alloc|no_gc|no_inline|no_return|no_throw|synonym|test|wasm_export)|([[:lower:]][[:word:]]*))\\b",
+      "match": "@(?:(alloc|allow_tracked_call|always_inline|cpp_export|cpp_extern|cpp_runtime|cpp_virtual|debug|disasm|export|gc|intrinsic|may_alloc|no_alloc|no_gc|no_inline|no_return|no_throw|synonym|test|wasm_export)|([a-z_][a-zA-Z0-9_]*))\\b",
       "captures": {
         "1": {
           "name": "storage.type.annotation.skip"
@@ -200,22 +200,35 @@
     "operators": {
       "patterns": [
         {
-          "comment": "Hack to make bang operator more visible",
-          "match": "\\.?!(?!=)",
-          "name": "markup.bold.skip"
-        },
-        {
-          "match": "([+%?^]|/(?![/*])|\\*(?!\\*)|->?|~>|=>|[<>]=?|(!=|==?)(?!=)|&&?|\\|[|>]?|::?|@(?![[:lower:]]))",
-          "name": "keyword.operator.skip"
-        },
-        {
-          "match": "(!\\.|[=!]==|~[^>]|\\*\\*)",
+          "match": "(!\\.|[=!]==|~(?!>)|\\*\\*)",
           "name": "invalid.illegal.skip"
+        },
+        {
+          "match": "\\.!(?!=)",
+          "name": "keyword.operator.assignment.skip"
+        },
+        {
+          "match": "!(?!=)",
+          "name": "keyword.operator.logical.skip"
+        },
+        {
+          "match": "([+%?^]|/(?![/*])|\\*(?!\\*)|->?|~>|=>|=\\.|[<>]=?|(!=|==?)(?!=)|&&?|\\|[|>]?|::?|@(?![a-z_]))",
+          "name": "keyword.operator.skip"
         }
       ]
     },
     "comments": {
       "patterns": [
+        {
+          "begin": "/\\*\\*(?!/)",
+          "captures": {
+            "0": {
+              "name": "punctuation.definition.comment.skip"
+            }
+          },
+          "end": "\\*/",
+          "name": "comment.block.documentation.skip"
+        },
         {
           "begin": "/\\*",
           "captures": {
@@ -277,19 +290,19 @@
           "name": "constant.language.bool.skip"
         },
         {
-          "match": "(?x)\n\\b(?<!\\$)\n0(x|X)\n(\n  (?<!\\.)[0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?[Ll]?(?!\\.)\n  |\n  (\n    [0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?\\.?\n    |\n    ([0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?)?\\.[0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?\n  )\n  [Pp][+-]?[0-9]([0-9_]*[0-9])?[FfDd]?\n)\n\\b(?!\\$)",
+          "match": "\\b0[xX][0-9a-fA-F]+\\b",
           "name": "constant.numeric.hex.skip"
         },
         {
-          "match": "\\b(?<!\\$)0(b|B)[01]([01_]*[01])?[Ll]?\\b(?!\\$)",
-          "name": "constant.numeric.binary.skip"
-        },
-        {
-          "match": "\\b(?<!\\$)0[0-7]([0-7_]*[0-7])?[Ll]?\\b(?!\\$)",
+          "match": "\\b0[oO][0-7]+\\b",
           "name": "constant.numeric.octal.skip"
         },
         {
-          "match": "(?x)\n(?<!\\$)\n(\n  \\b[0-9]([0-9_]*[0-9])?\\.\\B(?!\\.)\n  |\n  \\b[0-9]([0-9_]*[0-9])?\\.([Ee][+-]?[0-9]([0-9_]*[0-9])?)[FfDd]?\\b\n  |\n  \\b[0-9]([0-9_]*[0-9])?\\.([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]\\b\n  |\n  \\b[0-9]([0-9_]*[0-9])?\\.([0-9]([0-9_]*[0-9])?)([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]?\\b\n  |\n  (?<!\\.)\\B\\.[0-9]([0-9_]*[0-9])?([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]?\\b\n  |\n  \\b[0-9]([0-9_]*[0-9])?([Ee][+-]?[0-9]([0-9_]*[0-9])?)[FfDd]?\\b\n  |\n  \\b[0-9]([0-9_]*[0-9])?([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]\\b\n  |\n  \\b(0|[1-9]([0-9_]*[0-9])?)(?!\\.)[Ll]?\\b\n)\n(?!\\$)",
+          "match": "\\b[0-9]+(?:\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\\b",
+          "name": "constant.numeric.float.skip"
+        },
+        {
+          "match": "\\b[0-9]+\\b",
           "name": "constant.numeric.decimal.skip"
         },
         {
@@ -319,7 +332,7 @@
               "name": "punctuation.definition.string.begin.skip"
             }
           },
-          "end": "(?<!\\\\)`",
+          "end": "`",
           "endCaptures": {
             "0": {
               "name": "punctuation.definition.string.end.skip"
@@ -332,7 +345,7 @@
             },
             {
               "name": "meta.embedded.expression.skip",
-              "begin": "(?<!\\\\)\\$\\{",
+              "begin": "\\$\\{",
               "beginCaptures": {
                 "0": {
                   "name": "punctuation.section.embedded.begin.skip"
@@ -377,11 +390,11 @@
     "characters": {
       "patterns": [
         {
-          "match": "\\\\([abefnrtv\\\\'\"0${`]|x..|u.{4}|U.{8})",
+          "match": "\\\\([abefnrtv\\\\'\"0${`]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})",
           "name": "constant.character.escape.skip"
         },
         {
-          "match": "\\\\([^abefnrtv\\\\'\"0${`xuU]|\\z)",
+          "match": "\\\\.?",
           "name": "invalid.illegal.character.escape.skip"
         }
       ]
