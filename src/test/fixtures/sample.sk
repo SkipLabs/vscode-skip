@@ -1,0 +1,9 @@
+module Sample;
+
+fun helper(): void {}
+
+fun main(): void {
+  helper();
+}
+
+module end;

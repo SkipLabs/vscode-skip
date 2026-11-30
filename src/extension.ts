@@ -1,49 +1,155 @@
+import { execFile } from "child_process";
 import * as vscode from "vscode";
-import which from "which";
-import { execSync } from "child_process";
 
-function formatSkipFile(fileName: string, fileContents: string): string {
-  const skfmt = which.sync("skfmt");
-  const command = `"${skfmt}" --assume-filename "${fileName}"`;
-  console.log(command);
-  return execSync(command, { encoding: "utf8", input: fileContents });
+function formatSkipFile(
+  skfmtPath: string,
+  fileName: string,
+  fileContents: string,
+  token: vscode.CancellationToken,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      skfmtPath,
+      ["--assume-filename", fileName],
+      { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        cancelDisposable.dispose();
+        if (error) {
+          const message = stderr.trim() || error.message;
+          reject(new Error(message));
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+
+    const cancelDisposable = token.onCancellationRequested(() => {
+      child.kill();
+    });
+
+    if (child.stdin) {
+      child.stdin.on("error", () => {
+        // Ignore EPIPE when the process exits before consuming all stdin;
+        // the execFile callback reports the exit error.
+      });
+      child.stdin.end(fileContents, "utf8");
+    }
+  });
 }
 
-const documentFormattingEditProvider = {
-  provideDocumentFormattingEdits(
+const documentFormattingEditProvider: vscode.DocumentFormattingEditProvider = {
+  async provideDocumentFormattingEdits(
     document: vscode.TextDocument,
-  ): vscode.TextEdit[] {
+    _options: vscode.FormattingOptions,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.TextEdit[]> {
+    if (token.isCancellationRequested) {
+      return [];
+    }
+    const configured = vscode.workspace
+      .getConfiguration("skip")
+      .get<string>("skfmtPath", "skfmt")
+      .trim();
+    const skfmtPath = configured.length > 0 ? configured : "skfmt";
     const fullText = document.getText();
     const invalidRange = new vscode.Range(0, 0, document.lineCount, 0);
     const fullRange = document.validateRange(invalidRange);
     try {
-      const newText = formatSkipFile(document.fileName, fullText);
-
+      const newText = await formatSkipFile(
+        skfmtPath,
+        document.fileName,
+        fullText,
+        token,
+      );
+      if (token.isCancellationRequested) {
+        return [];
+      }
       return [vscode.TextEdit.replace(fullRange, newText)];
     } catch (error) {
-      const info =
-        error instanceof Error && "stderr" in error ? error.stderr : error;
+      if (token.isCancellationRequested) {
+        return [];
+      }
+      const info = error instanceof Error ? error.message : String(error);
       vscode.window.showErrorMessage(`Skip: cannot format.\n${info}`);
       return [];
     }
   },
 };
 
-const documentSymbolProvider = {
+function isInsideBraceBlock(
+  text: string,
+  startOffset: number,
+  endOffset: number,
+): boolean {
+  let sawOpenBrace = false;
+  let depth = 0;
+  let i = startOffset;
+  while (i < endOffset) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === "/" && next === "/") {
+      const nl = text.indexOf("\n", i + 2);
+      i = nl === -1 ? endOffset : nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? endOffset : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      while (i < endOffset) {
+        if (text[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (text[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "{") {
+      sawOpenBrace = true;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0) {
+          return false;
+        }
+      }
+    }
+    i++;
+  }
+  return sawOpenBrace && depth > 0;
+}
+
+const documentSymbolProvider: vscode.DocumentSymbolProvider = {
   provideDocumentSymbols(
     document: vscode.TextDocument,
-  ): vscode.SymbolInformation[] {
+  ): vscode.DocumentSymbol[] {
     const symbolRE =
       /(?<!\/\/\s*)(?:\b(?<kind1>class|const|fun|module|trait|type)\s+\.?(?<name1>\w+)|(?<kind2>\|)\s*\.?(?<name2>\w+)\s*\((?!.+->))/dg;
 
-    const results = [];
-    let currentModule = undefined;
-    let currentClass = undefined;
+    const text = document.getText();
+    const roots: vscode.DocumentSymbol[] = [];
+    let currentModule: vscode.DocumentSymbol | undefined;
+    let currentClass: vscode.DocumentSymbol | undefined;
+    let currentClassStart: number | undefined;
 
-    for (const match of document.getText().matchAll(symbolRE)) {
+    for (const match of text.matchAll(symbolRE)) {
       const groups = match.groups;
       const indices = match.indices?.groups;
-      if (groups === undefined || indices === undefined) {
+      if (
+        groups === undefined ||
+        indices === undefined ||
+        match.index === undefined
+      ) {
         continue;
       }
 
@@ -51,13 +157,32 @@ const documentSymbolProvider = {
       const name = groups["name1"] ?? groups["name2"];
       const nameIndices = indices["name1"] ?? indices["name2"];
       if (rawKind === "module" && name === "end") {
+        if (currentModule !== undefined && nameIndices !== undefined) {
+          const endLine = document.lineAt(
+            document.positionAt(nameIndices[0]).line,
+          ).range;
+          currentModule.range = currentModule.range.union(endLine);
+        }
         currentModule = undefined;
         currentClass = undefined;
+        currentClassStart = undefined;
         continue;
       }
 
       if (name === undefined || nameIndices === undefined) {
         continue;
+      }
+
+      if (
+        rawKind !== "module" &&
+        rawKind !== "class" &&
+        rawKind !== "trait" &&
+        currentClass !== undefined &&
+        currentClassStart !== undefined &&
+        !isInsideBraceBlock(text, currentClassStart, match.index)
+      ) {
+        currentClass = undefined;
+        currentClassStart = undefined;
       }
 
       const kind =
@@ -72,31 +197,56 @@ const documentSymbolProvider = {
               : rawKind === "module"
                 ? vscode.SymbolKind.Module
                 : rawKind === "trait"
-                  ? vscode.SymbolKind.Class
+                  ? vscode.SymbolKind.Interface
                   : rawKind === "type"
                     ? vscode.SymbolKind.Struct
                     : undefined;
       if (kind === undefined) {
         continue;
       }
-      // TODO: the range should actually be the range of the module, class, function, etc... not of the symbol name
-      const range = new vscode.Range(
+
+      const selectionRange = new vscode.Range(
         document.positionAt(nameIndices[0]),
         document.positionAt(nameIndices[1]),
       );
-      const location = new vscode.Location(document.uri, range);
-      const containerName = currentClass ?? currentModule ?? "";
-      results.push(
-        new vscode.SymbolInformation(name, kind, containerName, location),
+      const lineRange = document.lineAt(selectionRange.start.line).range;
+      const range = lineRange.union(selectionRange);
+      const symbol = new vscode.DocumentSymbol(
+        name,
+        "",
+        kind,
+        range,
+        selectionRange,
       );
+
       if (rawKind === "module") {
-        currentModule = name;
+        roots.push(symbol);
+        currentModule = symbol;
         currentClass = undefined;
+        currentClassStart = undefined;
       } else if (rawKind === "class" || rawKind === "trait") {
-        currentClass = name;
+        if (currentModule !== undefined) {
+          currentModule.children.push(symbol);
+          currentModule.range = currentModule.range.union(symbol.range);
+        } else {
+          roots.push(symbol);
+        }
+        currentClass = symbol;
+        currentClassStart = nameIndices[1];
+      } else if (currentClass !== undefined) {
+        currentClass.children.push(symbol);
+        currentClass.range = currentClass.range.union(symbol.range);
+        if (currentModule !== undefined) {
+          currentModule.range = currentModule.range.union(symbol.range);
+        }
+      } else if (currentModule !== undefined) {
+        currentModule.children.push(symbol);
+        currentModule.range = currentModule.range.union(symbol.range);
+      } else {
+        roots.push(symbol);
       }
     }
-    return results;
+    return roots;
   },
 };
 
@@ -121,7 +271,7 @@ const addDefinitionsInDocument = (
   return true;
 };
 
-const documentDefinitionProvider = {
+const documentDefinitionProvider: vscode.DefinitionProvider = {
   async provideDefinition(
     document: vscode.TextDocument,
     position: vscode.Position,
@@ -133,7 +283,7 @@ const documentDefinitionProvider = {
     }
     const MAX_RESULTS = 100;
     const MAX_FILES_TO_SEARCH = 200;
-    const inTests = /(^|[/])tests[/]/.test(document.fileName);
+    const inTests = /(^|[/\\])tests[/\\]/.test(document.fileName);
     const exclude = inTests ? "**/target/**" : "**/{target,tests}/**";
     const files = await vscode.workspace.findFiles(
       "**/*.sk",
@@ -148,12 +298,12 @@ const documentDefinitionProvider = {
     const results: vscode.Location[] = [];
     const add = (loc: vscode.Location): boolean => {
       results.push(loc);
-      return results.length <= MAX_RESULTS;
+      return results.length < MAX_RESULTS;
     };
     if (addDefinitionsInDocument(add, document, word, token)) {
       for (const file of files) {
         if (token.isCancellationRequested) break;
-        if (file === document.uri) {
+        if (file.toString() === document.uri.toString()) {
           continue;
         }
         const fileDocument = await vscode.workspace.openTextDocument(file);
@@ -165,8 +315,6 @@ const documentDefinitionProvider = {
 };
 
 export function activate(context: vscode.ExtensionContext) {
-  console.log("Skip extension is alive!");
-
   const skipBuffers = { language: "skip" };
 
   const formatterDisposable =
@@ -191,6 +339,4 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(definitionProviderDisposable);
 }
 
-export function deactivate() {
-  console.log("Shutting down Skip extension");
-}
+export function deactivate() {}
