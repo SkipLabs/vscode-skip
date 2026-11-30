@@ -42,18 +42,18 @@ This extension brings Skip language support to VS Code, including syntax highlig
 4. Click Install
 
 ### From VSIX
-1. Download the latest `.vsix` file from the releases
+1. Download the latest `.vsix` file from the [releases](https://github.com/SkipLabs/vscode-skip/releases)
 2. Run `code --install-extension skip-x.x.x.vsix`
 
 ## Requirements
 
-### Essential
-- **skfmt**: The Skip formatter tool must be installed and available in your PATH
-  - Install from: [Skip Tools](https://github.com/skiplabs/skip)
-  - Verify installation: `skfmt --version`
-
-### Recommended
+### Required
 - VS Code 1.89.0 or higher
+
+### Optional
+- **skfmt**: Only needed for code formatting; must be installed and available in your PATH
+  - Install from: [Skip Tools](https://github.com/skiplabs/skip)
+  - Verify installation: `skfmt --help`
 - Skip language tools and compiler
 
 ## Getting Started
@@ -111,7 +111,7 @@ npm run test
 - Check that VS Code version is 1.89.0 or higher
 
 **Formatting not working**
-- Verify `skfmt` is installed: `skfmt --version`
+- Verify `skfmt` is installed: `skfmt --help`
 - Check that `skfmt` is in your system PATH
 - Look for error messages in the VS Code output panel
 
