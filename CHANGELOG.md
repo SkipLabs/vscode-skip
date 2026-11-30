@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace when the `VSCE_PAT` secret is set
+
 ## 0.0.7
 
 - Go to Definition across project files, with result/file limits and `target`/`tests` exclusion
