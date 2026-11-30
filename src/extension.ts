@@ -106,8 +106,9 @@ const addDefinitionsInDocument = (
   word: string,
   token: vscode.CancellationToken,
 ): boolean => {
+  const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const symbolRE = new RegExp(
-    `(?<!\\/\\/\\s*)(?:\\b(?:class|const|fun|module|trait|type)\\s+\\.?${word}\\b|\\|\\s*\\.?${word}\\s*\\((?!.+->))`,
+    `(?<!\\/\\/\\s*)(?:\\b(?:class|const|fun|module|trait|type)\\s+\\.?${escapedWord}\\b|\\|\\s*\\.?${escapedWord}\\s*\\((?!.+->))`,
     "dg",
   );
   const text = document.getText();

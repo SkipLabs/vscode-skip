@@ -1,6 +1,12 @@
 .vscode/**
 .vscode-test/**
+.github/**
+.eslintrc.json
+.vscode-test.mjs
 .gitignore
 vsc-extension-quickstart.md
 *.vsix
 CONTRIBUTING.md
+src/**
+out/test/**
+**/*.map

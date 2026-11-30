@@ -104,6 +104,18 @@
           "name": "keyword.control.skip"
         },
         {
+          "comment": "fun followed by a modifier keyword, e.g. fun chill foo(). Fixed-length alternative to a lookbehind.",
+          "match": "\\b(fun)([[:space:]]+)(chill|concurrent|memoized|null|watch)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.type.skip"
+            },
+            "3": {
+              "name": "source.variable.skip"
+            }
+          }
+        },
+        {
           "match": "\\b(children|class(?!\\()|const|fun|macro|trait|type)\\b",
           "name": "storage.type.skip"
         },
@@ -143,7 +155,16 @@
           }
         },
         {
-          "match": "(?<!\\bfun[[:space:]]+|\\.)\\b(chill|concurrent|memoized|null|watch)\\b",
+          "comment": "Modifier keyword after '.', e.g. x.chill().",
+          "match": "\\.(chill|concurrent|memoized|null|watch)\\b",
+          "captures": {
+            "1": {
+              "name": "source.variable.skip"
+            }
+          }
+        },
+        {
+          "match": "\\b(chill|concurrent|memoized|null|watch)\\b",
           "name": "invalid.deprecated.skip"
         },
         {
