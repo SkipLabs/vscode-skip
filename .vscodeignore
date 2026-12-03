@@ -1,7 +1,7 @@
 .vscode/**
 .vscode-test/**
 .github/**
-.eslintrc.json
+eslint.config.mjs
 .prettierrc
 .prettierignore
 .vscode-test.mjs
