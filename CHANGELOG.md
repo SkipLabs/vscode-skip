@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace when the `VSCE_PAT` secret is set
+- Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace via OIDC trusted publishing (`vsce publish --oidc`, no PAT stored), falling back to the `VSCE_PAT` secret if the OIDC exchange fails
 
 ## 0.0.7
 
