@@ -4,7 +4,15 @@ Open this repository in VSCode. Run `Run Extension`.
 
 # Publish
 
-Releases are automated: pushing a tag like `v0.0.8` runs the `Release` workflow, which runs the checks, builds the `.vsix`, creates a GitHub release with the vsix attached, and publishes to the VS Code Marketplace when the `VSCE_PAT` repository secret is set (create a Personal Access Token at https://marketplace.visualstudio.com/manage/publishers/skiplabs).
+Releases are automated: pushing a tag like `v0.0.8` runs the `Release` workflow, which runs the checks, builds the `.vsix`, creates a GitHub release with the vsix attached, and publishes to the VS Code Marketplace.
+
+Publishing uses [Marketplace Trusted Publishing](https://aka.ms/vsm/trustedpublishing) (OIDC): the workflow runs `vsce publish --oidc`, which exchanges a short-lived GitHub Actions OIDC token for a Marketplace credential, so no long-lived PAT is stored in the repo. One-time setup, done once by a publisher owner:
+
+1. Go to https://marketplace.visualstudio.com/manage/publishers/skiplabs and open the **Trusted Publishing** tab
+2. **Create** a policy: name `Release workflow`, repository owner `SkipLabs`, repository `vscode-skip`, workflow `release.yml`, environment left empty
+3. The first successful publish activates the policy permanently
+
+The workflow prefers `--oidc` and only falls back to the `VSCE_PAT` repository secret if the OIDC exchange fails. Azure DevOps global PATs are retired on 2026-12-01, so delete the `VSCE_PAT` secret once the policy is active. Optional hardening: add `environment: release` to the `release` job (with required reviewers for manual runs) and set the policy's environment field to `release`.
 
 To cut a release:
 
