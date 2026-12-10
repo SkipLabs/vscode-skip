@@ -145,7 +145,7 @@
           "name": "keyword.operator.skip"
         },
         {
-          "match": "\\b(async|base(?=.+class\\b)|deferred|extends|extension|final|frozen|mutable|native|nonNullable|overridable|private|protected|readonly|static(?=[[:space:]]+[[:word:]])|untracked|uses|value)\\b",
+          "match": "\\b(async|base(?=.+class\\b)|deferred|extends|extension|final|frozen|mutable|native|nonNullable|open(?=.+class\\b)|overridable|private|protected|readonly|static(?=[[:space:]]+[[:word:]])|untracked|uses|value)\\b",
           "name": "storage.modifier.skip"
         },
         {
@@ -165,7 +165,7 @@
           "name": "keyword.other.skip"
         },
         {
-          "match": "#(?:(env|forEachField|forEachFunction|log|ThisClass|thisClassName)|([[:word:]]+))\\b",
+          "match": "#(?:(env|forEachConcreteChild|forEachField|forEachFunction|log|ThisClass|thisClassName)|([[:word:]]+))\\b",
           "captures": {
             "1": {
               "name": "keyword.other.macro.skip"
