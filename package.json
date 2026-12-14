@@ -39,6 +39,12 @@
           "type": "string",
           "default": "skfmt",
           "description": "Path to the skfmt executable used to format Skip files."
+        },
+        "skip.maxFilesToSearch": {
+          "type": "number",
+          "default": 200,
+          "minimum": 1,
+          "description": "Maximum number of .sk files scanned for go-to-definition, references, workspace symbols, and rename."
         }
       }
     },

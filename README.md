@@ -37,8 +37,10 @@ This extension brings Skip language support to VS Code, including syntax highlig
 - Cross-file navigation support
 - Intelligent search that excludes build artifacts and test files when appropriate
 - Highlight all occurrences of the symbol under the cursor
+- Find all references across the project (Shift+F12)
 - Workspace-wide symbol search (Ctrl+T / Cmd+T)
 - Rename a symbol everywhere in the project at once (F2)
+- Fast lookups from a cached per-file symbol index (comments and strings excluded); tune with the `skip.maxFilesToSearch` setting
 
 ### 📝 Language Features
 

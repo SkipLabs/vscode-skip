@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- New language features: document highlights for the symbol under the cursor, workspace-wide symbol search (Ctrl+T), and project-wide rename (F2)
+- New language features: document highlights, find-all-references (Shift+F12), workspace-wide symbol search (Ctrl+T), and project-wide rename (F2)
+- Go-to-definition, references, and rename now run off a cached per-file symbol index (comments/strings masked out): repeat lookups are instant and comment/string false positives are gone; new `skip.maxFilesToSearch` setting (default 200)
 - Snippets for module, module alias, class, trait, function, memoized function, and main
 - Formatting robustness: kill `skfmt` after 30s if it hangs
 - Definition and workspace-symbol scans read files directly instead of opening editors

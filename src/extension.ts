@@ -3,6 +3,10 @@ import * as vscode from "vscode";
 
 const SKFMT_TIMEOUT_MS = 30_000;
 
+// ---------------------------------------------------------------------------
+// Formatting (skfmt)
+// ---------------------------------------------------------------------------
+
 function formatSkipFile(
   skfmtPath: string,
   fileName: string,
@@ -83,6 +87,10 @@ const documentFormattingEditProvider: vscode.DocumentFormattingEditProvider = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Text helpers
+// ---------------------------------------------------------------------------
+
 function isInsideBraceBlock(
   text: string,
   startOffset: number,
@@ -136,13 +144,6 @@ function isInsideBraceBlock(
   return sawOpenBrace && depth > 0;
 }
 
-function createSymbolRegex(): RegExp {
-  return new RegExp(
-    "(?<!\\/\\/\\s*)(?:\\b(?<kind1>class|const|fun|module|trait|type)\\s+\\.?(?<name1>\\w+)|(?<kind2>\\|)\\s*\\.?(?<name2>\\w+)\\s*\\((?!.+->))",
-    "dg",
-  );
-}
-
 function lineStartsOf(text: string): number[] {
   const starts = [0];
   for (let i = 0; i < text.length; i++) {
@@ -174,8 +175,360 @@ function rangeOf(starts: number[], start: number, end: number): vscode.Range {
   );
 }
 
-function escapeRegExp(word: string): string {
-  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * Replaces the contents of comments and string/template literals with spaces
+ * (newlines are kept), so offsets and line numbers are preserved but regexes
+ * never match inside comments or strings.
+ */
+function maskCommentsAndStrings(text: string): string {
+  const out = text.split("");
+  const n = text.length;
+  const blank = (j: number): void => {
+    if (out[j] !== "\n" && j < n) out[j] = " ";
+  };
+  let i = 0;
+  let state: "code" | "line" | "block" | "dq" | "sq" | "tpl" = "code";
+  let braceDepth = 0;
+  const tplEntryDepths: number[] = [];
+  while (i < n) {
+    const c = text[i];
+    const c2 = i + 1 < n ? text[i + 1] : "";
+    if (state === "code") {
+      if (c === "/" && c2 === "/") {
+        blank(i);
+        blank(i + 1);
+        i += 2;
+        state = "line";
+        continue;
+      }
+      if (c === "/" && c2 === "*") {
+        blank(i);
+        blank(i + 1);
+        i += 2;
+        state = "block";
+        continue;
+      }
+      if (c === '"') {
+        blank(i);
+        i++;
+        state = "dq";
+        continue;
+      }
+      if (c === "'") {
+        blank(i);
+        i++;
+        state = "sq";
+        continue;
+      }
+      if (c === "`") {
+        blank(i);
+        i++;
+        state = "tpl";
+        continue;
+      }
+      if (c === "{") {
+        braceDepth++;
+        i++;
+        continue;
+      }
+      if (c === "}") {
+        const top = tplEntryDepths[tplEntryDepths.length - 1];
+        if (top !== undefined && braceDepth === top + 1) {
+          tplEntryDepths.pop();
+          braceDepth--;
+          blank(i);
+          state = "tpl";
+          i++;
+          continue;
+        }
+        braceDepth = Math.max(0, braceDepth - 1);
+        i++;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (state === "line") {
+      if (c === "\n") {
+        state = "code";
+      } else {
+        blank(i);
+      }
+      i++;
+      continue;
+    }
+    if (state === "block") {
+      if (c === "*" && c2 === "/") {
+        blank(i);
+        blank(i + 1);
+        i += 2;
+        state = "code";
+      } else {
+        blank(i);
+        i++;
+      }
+      continue;
+    }
+    // dq / sq / tpl
+    const quote = state === "dq" ? '"' : state === "sq" ? "'" : "`";
+    if (c === "\\") {
+      blank(i);
+      blank(i + 1);
+      i += 2;
+      continue;
+    }
+    if (c === quote) {
+      blank(i);
+      i++;
+      state = "code";
+      continue;
+    }
+    if (state === "tpl" && c === "$" && c2 === "{") {
+      blank(i);
+      blank(i + 1);
+      tplEntryDepths.push(braceDepth);
+      braceDepth++;
+      state = "code";
+      i += 2;
+      continue;
+    }
+    blank(i);
+    i++;
+  }
+  return out.join("");
+}
+
+// ---------------------------------------------------------------------------
+// Symbol index (cached per file; comments/strings masked out)
+// ---------------------------------------------------------------------------
+
+interface IndexedDecl {
+  name: string;
+  kind: string;
+  offset: number;
+}
+
+interface FileIndex {
+  text: string;
+  starts: number[];
+  declarations: Map<string, IndexedDecl[]>;
+  orderedDecls: IndexedDecl[];
+  occurrences: Map<string, number[]>;
+}
+
+// Declarations: `class|const|fun|module|trait|type Name`, pattern arms
+// `| Name(`, plus `module alias Name = ...` and `fun memoized Name`.
+const DECL_RE =
+  /\b(?<kind>class|const|fun|module|trait|type)\s+\.?(?<name>[A-Za-z_]\w*)\b|\|\s*\.?(?<arm>[A-Za-z_]\w*)\s*\((?!.+->)/dg;
+const ALIAS_RE = /\bmodule\s+alias\s+(?<name>[A-Za-z_]\w*)\b/dg;
+const MEMOIZED_FUN_RE = /\bfun\s+memoized\s+(?<name>[A-Za-z_]\w*)\b/dg;
+const WORD_RE = /\b[A-Za-z_]\w*\b/g;
+
+function indexText(text: string): FileIndex {
+  const masked = maskCommentsAndStrings(text);
+  const starts = lineStartsOf(text);
+  const declarations = new Map<string, IndexedDecl[]>();
+  const orderedDecls: IndexedDecl[] = [];
+  const pushDecl = (decl: IndexedDecl): void => {
+    orderedDecls.push(decl);
+    const arr = declarations.get(decl.name);
+    if (arr) arr.push(decl);
+    else declarations.set(decl.name, [decl]);
+  };
+  for (const m of masked.matchAll(DECL_RE)) {
+    const groups = m.groups;
+    const indices = m.indices?.groups;
+    if (!groups || !indices) continue;
+    const kind = groups["kind"] ?? "|";
+    const name = groups["name"] ?? groups["arm"];
+    const nameIdx = indices["name"] ?? indices["arm"];
+    if (!name || !nameIdx) continue;
+    // `module end;` and `module alias ...` are not declarations of "end"/"alias";
+    // `fun memoized foo` declares "foo", not "memoized".
+    if (kind === "module" && (name === "end" || name === "alias")) continue;
+    if (kind === "fun" && name === "memoized") continue;
+    pushDecl({ name, kind, offset: nameIdx[0] });
+  }
+  for (const re of [ALIAS_RE, MEMOIZED_FUN_RE]) {
+    for (const m of masked.matchAll(re)) {
+      const name = m.groups?.["name"];
+      const nameIdx = m.indices?.groups?.["name"];
+      if (!name || !nameIdx) continue;
+      pushDecl({
+        name,
+        kind: re === ALIAS_RE ? "module" : "fun",
+        offset: nameIdx[0],
+      });
+    }
+  }
+  orderedDecls.sort((a, b) => a.offset - b.offset);
+  const occurrences = new Map<string, number[]>();
+  for (const m of masked.matchAll(WORD_RE)) {
+    const w = m[0];
+    const arr = occurrences.get(w);
+    if (arr) arr.push(m.index);
+    else occurrences.set(w, [m.index]);
+  }
+  return { text, starts, declarations, orderedDecls, occurrences };
+}
+
+function isSkDocument(doc: vscode.TextDocument): boolean {
+  return doc.languageId === "skip" || doc.uri.path.endsWith(".sk");
+}
+
+class SkIndex {
+  private entries = new Map<string, FileIndex>();
+  private inFlight = new Map<string, Promise<FileIndex | undefined>>();
+  private fileListCache = new Map<string, { uris: vscode.Uri[]; at: number }>();
+  private readonly fileListTtlMs = 10_000;
+  private readonly disposables: vscode.Disposable[] = [];
+
+  constructor(private readonly maxFiles: () => number) {
+    const watcher = vscode.workspace.createFileSystemWatcher("**/*.sk");
+    this.disposables.push(
+      watcher,
+      watcher.onDidChange((uri) => this.invalidate(uri)),
+      watcher.onDidCreate(() => this.invalidateFileList()),
+      watcher.onDidDelete((uri) => {
+        this.invalidate(uri);
+        this.invalidateFileList();
+      }),
+      vscode.workspace.onDidRenameFiles((e) => {
+        for (const f of e.files) {
+          this.invalidate(f.oldUri);
+          this.invalidate(f.newUri);
+        }
+        this.invalidateFileList();
+      }),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (isSkDocument(e.document)) this.invalidate(e.document.uri);
+      }),
+      vscode.workspace.onDidCloseTextDocument((doc) => {
+        if (isSkDocument(doc)) this.invalidate(doc.uri);
+      }),
+    );
+  }
+
+  dispose(): void {
+    for (const d of this.disposables) d.dispose();
+  }
+
+  private invalidate(uri: vscode.Uri): void {
+    this.entries.delete(uri.toString());
+  }
+
+  private invalidateFileList(): void {
+    this.fileListCache.clear();
+  }
+
+  async listFiles(
+    exclude: string,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.Uri[]> {
+    const now = Date.now();
+    const cached = this.fileListCache.get(exclude);
+    if (cached && now - cached.at < this.fileListTtlMs) {
+      return cached.uris;
+    }
+    const uris = await vscode.workspace.findFiles(
+      "**/*.sk",
+      exclude,
+      this.maxFiles(),
+      token,
+    );
+    this.fileListCache.set(exclude, { uris, at: now });
+    return uris;
+  }
+
+  async getEntry(
+    uri: vscode.Uri,
+    token: vscode.CancellationToken,
+  ): Promise<FileIndex | undefined> {
+    const key = uri.toString();
+    // Open documents are always indexed fresh from their live text.
+    const open = vscode.workspace.textDocuments.find(
+      (d) => d.uri.toString() === key,
+    );
+    if (open) {
+      return indexText(open.getText());
+    }
+    const cached = this.entries.get(key);
+    if (cached) {
+      return cached;
+    }
+    const pending = this.inFlight.get(key);
+    if (pending) {
+      return pending;
+    }
+    const p = (async (): Promise<FileIndex | undefined> => {
+      if (token.isCancellationRequested) return undefined;
+      try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        return indexText(Buffer.from(bytes).toString("utf8"));
+      } catch {
+        return undefined;
+      }
+    })();
+    this.inFlight.set(key, p);
+    const entry = await p;
+    this.inFlight.delete(key);
+    if (entry) {
+      this.entries.set(key, entry);
+    }
+    return entry;
+  }
+
+  async getEntries(
+    uris: vscode.Uri[],
+    token: vscode.CancellationToken,
+  ): Promise<Map<string, FileIndex>> {
+    const out = new Map<string, FileIndex>();
+    const concurrency = 8;
+    let next = 0;
+    const workers = Array.from(
+      { length: Math.min(concurrency, uris.length) },
+      async () => {
+        while (next < uris.length) {
+          if (token.isCancellationRequested) return;
+          const uri = uris[next++];
+          if (!uri) continue;
+          const entry = await this.getEntry(uri, token);
+          if (entry) out.set(uri.toString(), entry);
+        }
+      },
+    );
+    await Promise.all(workers);
+    return out;
+  }
+}
+
+let sharedIndex: SkIndex | undefined;
+
+function getIndex(): SkIndex {
+  if (!sharedIndex) {
+    sharedIndex = new SkIndex(() =>
+      vscode.workspace
+        .getConfiguration("skip")
+        .get<number>("maxFilesToSearch", 200),
+    );
+  }
+  return sharedIndex;
+}
+
+function skExcludeFor(document: vscode.TextDocument): string {
+  const inTests = /(^|[/\\])tests[/\\]/.test(document.fileName);
+  return inTests ? "**/target/**" : "**/{target,tests}/**";
+}
+
+// ---------------------------------------------------------------------------
+// Providers
+// ---------------------------------------------------------------------------
+
+function createSymbolRegex(): RegExp {
+  return new RegExp(
+    "(?<!\\/\\/\\s*)(?:\\b(?<kind1>class|const|fun|module|trait|type)\\s+\\.?(?<name1>\\w+)|(?<kind2>\\|)\\s*\\.?(?<name2>\\w+)\\s*\\((?!.+->))",
+    "dg",
+  );
 }
 
 const documentSymbolProvider: vscode.DocumentSymbolProvider = {
@@ -298,32 +651,9 @@ const documentSymbolProvider: vscode.DocumentSymbolProvider = {
   },
 };
 
-async function readSkFile(uri: vscode.Uri): Promise<string> {
-  const bytes = await vscode.workspace.fs.readFile(uri);
-  return Buffer.from(bytes).toString("utf8");
-}
-
-const addDefinitionsInText = (
-  add: (loc: vscode.Location) => boolean,
-  uri: vscode.Uri,
-  text: string,
-  word: string,
-  token: vscode.CancellationToken,
-): boolean => {
-  const symbolRE = new RegExp(
-    `(?<!\\/\\/\\s*)(?:\\b(?:class|const|fun|module|trait|type)\\s+\\.?${escapeRegExp(word)}\\b|\\|\\s*\\.?${escapeRegExp(word)}\\s*\\((?!.+->))`,
-    "dg",
-  );
-  const starts = lineStartsOf(text);
-  let match;
-  while ((match = symbolRE.exec(text)) !== null) {
-    if (token.isCancellationRequested) return false;
-    const pos = positionAtOffset(starts, match.index);
-    if (!add(new vscode.Location(uri, pos))) return false;
-    if (match[0].length === 0) symbolRE.lastIndex++;
-  }
-  return true;
-};
+const MAX_DEFINITION_RESULTS = 100;
+const MAX_REFERENCE_RESULTS = 500;
+const MAX_WORKSPACE_SYMBOLS = 200;
 
 const documentDefinitionProvider: vscode.DefinitionProvider = {
   async provideDefinition(
@@ -335,40 +665,72 @@ const documentDefinitionProvider: vscode.DefinitionProvider = {
     if (range === undefined) {
       return [];
     }
-    const MAX_RESULTS = 100;
-    const MAX_FILES_TO_SEARCH = 200;
-    const inTests = /(^|[/\\])tests[/\\]/.test(document.fileName);
-    const exclude = inTests ? "**/target/**" : "**/{target,tests}/**";
-    const files = await vscode.workspace.findFiles(
-      "**/*.sk",
-      exclude,
-      MAX_FILES_TO_SEARCH,
-      token,
-    );
     const word = document.getText(range);
-
-    if (token.isCancellationRequested) return [];
-
+    if (word === "") {
+      return [];
+    }
+    const index = getIndex();
+    const uris = await index.listFiles(skExcludeFor(document), token);
+    const entries = await index.getEntries(uris, token);
+    // Current file first, then the rest: most definitions are local.
+    const ordered = [...entries.entries()].sort(
+      (a, b) =>
+        (a[0] === document.uri.toString() ? 0 : 1) -
+        (b[0] === document.uri.toString() ? 0 : 1),
+    );
     const results: vscode.Location[] = [];
-    const add = (loc: vscode.Location): boolean => {
-      results.push(loc);
-      return results.length < MAX_RESULTS;
-    };
-    if (
-      addDefinitionsInText(add, document.uri, document.getText(), word, token)
-    ) {
-      for (const file of files) {
-        if (token.isCancellationRequested) break;
-        if (file.toString() === document.uri.toString()) {
-          continue;
-        }
-        try {
-          const text = await readSkFile(file);
-          if (!addDefinitionsInText(add, file, text, word, token)) break;
-        } catch {
-          // File disappeared or is unreadable; skip it.
-          continue;
-        }
+    for (const [key, entry] of ordered) {
+      const decls = entry.declarations.get(word);
+      if (!decls) continue;
+      const uri = vscode.Uri.parse(key);
+      for (const d of decls) {
+        if (token.isCancellationRequested) return results;
+        results.push(
+          new vscode.Location(uri, positionAtOffset(entry.starts, d.offset)),
+        );
+        if (results.length >= MAX_DEFINITION_RESULTS) return results;
+      }
+    }
+    return results;
+  },
+};
+
+const referenceProvider: vscode.ReferenceProvider = {
+  async provideReferences(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    context: vscode.ReferenceContext,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.Location[]> {
+    const range = document.getWordRangeAtPosition(position);
+    if (range === undefined) {
+      return [];
+    }
+    const word = document.getText(range);
+    if (word === "") {
+      return [];
+    }
+    const index = getIndex();
+    const uris = await index.listFiles(skExcludeFor(document), token);
+    const entries = await index.getEntries(uris, token);
+    const results: vscode.Location[] = [];
+    for (const [key, entry] of entries) {
+      const occ = entry.occurrences.get(word);
+      if (!occ) continue;
+      const declOffsets = new Set(
+        (entry.declarations.get(word) ?? []).map((d) => d.offset),
+      );
+      const uri = vscode.Uri.parse(key);
+      for (const off of occ) {
+        if (token.isCancellationRequested) return results;
+        if (!context.includeDeclaration && declOffsets.has(off)) continue;
+        results.push(
+          new vscode.Location(
+            uri,
+            rangeOf(entry.starts, off, off + word.length),
+          ),
+        );
+        if (results.length >= MAX_REFERENCE_RESULTS) return results;
       }
     }
     return results;
@@ -379,7 +741,6 @@ const documentHighlightProvider: vscode.DocumentHighlightProvider = {
   provideDocumentHighlights(
     document: vscode.TextDocument,
     position: vscode.Position,
-    token: vscode.CancellationToken,
   ): vscode.DocumentHighlight[] {
     const range = document.getWordRangeAtPosition(position);
     if (range === undefined) {
@@ -389,22 +750,15 @@ const documentHighlightProvider: vscode.DocumentHighlightProvider = {
     if (word === "") {
       return [];
     }
-    const re = new RegExp(`\\b${escapeRegExp(word)}\\b`, "g");
-    const text = document.getText();
-    const starts = lineStartsOf(text);
-    const highlights: vscode.DocumentHighlight[] = [];
-    let match;
-    while ((match = re.exec(text)) !== null) {
-      if (token.isCancellationRequested) break;
-      highlights.push(
+    const entry = indexText(document.getText());
+    const occ = entry.occurrences.get(word) ?? [];
+    return occ.map(
+      (off) =>
         new vscode.DocumentHighlight(
-          rangeOf(starts, match.index, match.index + match[0].length),
+          rangeOf(entry.starts, off, off + word.length),
           vscode.DocumentHighlightKind.Read,
         ),
-      );
-      if (match[0].length === 0) re.lastIndex++;
-    }
-    return highlights;
+    );
   },
 };
 
@@ -431,67 +785,40 @@ const workspaceSymbolProvider: vscode.WorkspaceSymbolProvider = {
     query: string,
     token: vscode.CancellationToken,
   ): Promise<vscode.SymbolInformation[]> {
-    const MAX_FILES_TO_SEARCH = 200;
-    const MAX_RESULTS = 200;
-    const files = await vscode.workspace.findFiles(
-      "**/*.sk",
-      "**/{target,tests}/**",
-      MAX_FILES_TO_SEARCH,
-      token,
-    );
+    const index = getIndex();
+    const uris = await index.listFiles("**/{target,tests}/**", token);
+    const entries = await index.getEntries(uris, token);
     const needle = query.toLowerCase();
     const results: vscode.SymbolInformation[] = [];
-    for (const file of files) {
-      if (token.isCancellationRequested || results.length >= MAX_RESULTS) {
+    for (const [key, entry] of entries) {
+      if (
+        token.isCancellationRequested ||
+        results.length >= MAX_WORKSPACE_SYMBOLS
+      ) {
         break;
       }
-      let text: string;
-      try {
-        text = await readSkFile(file);
-      } catch {
-        continue;
-      }
-      const starts = lineStartsOf(text);
-      let container = "";
-      for (const match of text.matchAll(createSymbolRegex())) {
-        const groups = match.groups;
-        const indices = match.indices?.groups;
-        if (
-          groups === undefined ||
-          indices === undefined ||
-          match.index === undefined
-        ) {
+      const uri = vscode.Uri.parse(key);
+      for (const d of entry.orderedDecls) {
+        if (needle !== "" && !d.name.toLowerCase().includes(needle)) {
           continue;
         }
-        const rawKind = groups["kind1"] ?? groups["kind2"];
-        const name = groups["name1"] ?? groups["name2"];
-        const nameIndices = indices["name1"] ?? indices["name2"];
-        if (name === undefined || nameIndices === undefined) {
-          continue;
-        }
-        if (rawKind === "module" && name === "end") {
-          container = "";
-          continue;
-        }
-        if (needle !== "" && !name.toLowerCase().includes(needle)) {
-          continue;
-        }
-        if (
-          rawKind === "module" ||
-          rawKind === "class" ||
-          rawKind === "trait"
-        ) {
-          container = name;
+        let container = "";
+        for (const o of entry.orderedDecls) {
+          if (o.offset >= d.offset) break;
+          if (o.kind === "module" || o.kind === "class" || o.kind === "trait") {
+            container = o.name;
+          }
         }
         results.push(
           new vscode.SymbolInformation(
-            name,
-            workspaceSymbolKind(rawKind ?? ""),
-            rangeOf(starts, nameIndices[0], nameIndices[1]),
-            file,
+            d.name,
+            workspaceSymbolKind(d.kind),
+            rangeOf(entry.starts, d.offset, d.offset + d.name.length),
+            uri,
             container,
           ),
         );
+        if (results.length >= MAX_WORKSPACE_SYMBOLS) break;
       }
     }
     return results;
@@ -521,84 +848,63 @@ export const documentRenameProvider: vscode.RenameProvider = {
       throw new Error(`'${newName}' is not a valid Skip identifier.`);
     }
     const word = document.getText(range);
-    const re = new RegExp(`\\b${escapeRegExp(word)}\\b`, "g");
+    const index = getIndex();
     const edit = new vscode.WorkspaceEdit();
-    const applyToText = (uri: vscode.Uri, text: string): void => {
-      const starts = lineStartsOf(text);
-      re.lastIndex = 0;
-      let match;
-      while ((match = re.exec(text)) !== null) {
+    const uris = await index.listFiles(skExcludeFor(document), token);
+    const entries = await index.getEntries(uris, token);
+    for (const [key, entry] of entries) {
+      const occ = entry.occurrences.get(word);
+      if (!occ) continue;
+      const uri = vscode.Uri.parse(key);
+      for (const off of occ) {
         if (token.isCancellationRequested) break;
         edit.replace(
           uri,
-          rangeOf(starts, match.index, match.index + match[0].length),
+          rangeOf(entry.starts, off, off + word.length),
           newName,
         );
-        if (match[0].length === 0) re.lastIndex++;
-      }
-    };
-    applyToText(document.uri, document.getText());
-    const inTests = /(^|[/\\])tests[/\\]/.test(document.fileName);
-    const exclude = inTests ? "**/target/**" : "**/{target,tests}/**";
-    const files = await vscode.workspace.findFiles(
-      "**/*.sk",
-      exclude,
-      200,
-      token,
-    );
-    for (const file of files) {
-      if (token.isCancellationRequested) break;
-      if (file.toString() === document.uri.toString()) continue;
-      try {
-        applyToText(file, await readSkFile(file));
-      } catch {
-        continue;
       }
     }
     return edit;
   },
 };
 
+// ---------------------------------------------------------------------------
+// Activation
+// ---------------------------------------------------------------------------
+
 export function activate(context: vscode.ExtensionContext) {
   const skipBuffers = { language: "skip" };
+  const index = getIndex();
+  context.subscriptions.push({ dispose: () => index.dispose() });
 
-  const formatterDisposable =
+  context.subscriptions.push(
     vscode.languages.registerDocumentFormattingEditProvider(
       skipBuffers,
       documentFormattingEditProvider,
-    );
-  context.subscriptions.push(formatterDisposable);
-
-  const symbolProviderDisposable =
+    ),
     vscode.languages.registerDocumentSymbolProvider(
       skipBuffers,
       documentSymbolProvider,
-    );
-  context.subscriptions.push(symbolProviderDisposable);
-
-  const definitionProviderDisposable =
+    ),
     vscode.languages.registerDefinitionProvider(
       skipBuffers,
       documentDefinitionProvider,
-    );
-  context.subscriptions.push(definitionProviderDisposable);
-
-  const highlightProviderDisposable =
+    ),
+    vscode.languages.registerReferenceProvider(skipBuffers, referenceProvider),
     vscode.languages.registerDocumentHighlightProvider(
       skipBuffers,
       documentHighlightProvider,
-    );
-  context.subscriptions.push(highlightProviderDisposable);
-
-  const workspaceSymbolProviderDisposable =
-    vscode.languages.registerWorkspaceSymbolProvider(workspaceSymbolProvider);
-  context.subscriptions.push(workspaceSymbolProviderDisposable);
-
-  const renameProviderDisposable = vscode.languages.registerRenameProvider(
-    skipBuffers,
-    documentRenameProvider,
+    ),
+    vscode.languages.registerWorkspaceSymbolProvider(workspaceSymbolProvider),
+    vscode.languages.registerRenameProvider(
+      skipBuffers,
+      documentRenameProvider,
+    ),
   );
-  context.subscriptions.push(renameProviderDisposable);
 }
 
-export function deactivate() {}
+export function deactivate() {
+  sharedIndex?.dispose();
+  sharedIndex = undefined;
+}

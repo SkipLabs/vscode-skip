@@ -199,6 +199,56 @@ suite("Skip extension", () => {
     assert.ok(sampleEdits.every((e) => e.newText === "renamedHelper"));
   });
 
+  test("definition ignores declarations inside comments and strings", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder, "expected test workspace folder to be open");
+    const trapsUri = vscode.Uri.joinPath(folder.uri, "traps.sk");
+    const doc = await vscode.workspace.openTextDocument(trapsUri);
+    const at = async (pos: vscode.Position) =>
+      (await vscode.commands.executeCommand<vscode.Location[]>(
+        "vscode.executeDefinitionProvider",
+        doc.uri,
+        pos,
+      )) ?? [];
+    assert.deepStrictEqual(await at(new vscode.Position(2, 8)), []); // ghost: line comment
+    assert.deepStrictEqual(await at(new vscode.Position(3, 11)), []); // Phantom: block comment
+    assert.deepStrictEqual(await at(new vscode.Position(5, 24)), []); // fake: string literal
+    const real = await at(new vscode.Position(4, 5));
+    assert.strictEqual(real.length, 1);
+    assert.strictEqual(real[0]?.range.start.line, 4);
+  });
+
+  test("finds references across the project", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder, "expected test workspace folder to be open");
+    const sampleUri = vscode.Uri.joinPath(folder.uri, "sample.sk");
+    const doc = await vscode.workspace.openTextDocument(sampleUri);
+    const refs = await vscode.commands.executeCommand<vscode.Location[]>(
+      "vscode.executeReferenceProvider",
+      doc.uri,
+      new vscode.Position(5, 3),
+      { includeDeclaration: true },
+    );
+    assert.ok(Array.isArray(refs));
+    assert.strictEqual(
+      refs.length,
+      2,
+      `expected 2 references (declaration + call), got ${refs.length}`,
+    );
+  });
+
+  test("workspace symbols ignore comments and strings", async () => {
+    const ghost = await vscode.commands.executeCommand<
+      vscode.SymbolInformation[]
+    >("vscode.executeWorkspaceSymbolProvider", "ghost");
+    assert.deepStrictEqual(ghost, []);
+    const real = await vscode.commands.executeCommand<
+      vscode.SymbolInformation[]
+    >("vscode.executeWorkspaceSymbolProvider", "real");
+    assert.ok(Array.isArray(real));
+    assert.ok(real.some((s) => s.name === "real"));
+  });
+
   test("rejects invalid rename identifiers", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder, "expected test workspace folder to be open");
