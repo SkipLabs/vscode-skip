@@ -5,12 +5,12 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     env:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
@@ -42,9 +42,19 @@ jobs:
         with:
           files: "*.vsix"
           generate_release_notes: true
-      - name: Publish to VS Code Marketplace
-        if: ${{ env.VSCE_PAT != '' }}
+      - name: Publish to VS Code Marketplace (trusted publishing)
+        id: marketplace-publish
+        continue-on-error: true
+        run: npx vsce publish --oidc
+      - name: Publish to VS Code Marketplace (PAT fallback)
+        if: ${{ steps.marketplace-publish.outcome == 'failure' && env.VSCE_PAT != '' }}
         run: npx vsce publish --pat "$VSCE_PAT"
+      - name: Marketplace publish failed
+        if: ${{ steps.marketplace-publish.outcome == 'failure' && env.VSCE_PAT == '' }}
+        run: |
+          echo "::error::vsce publish --oidc failed and no VSCE_PAT secret is set."
+          echo "Create a Trusted Publishing policy for SkipLabs/vscode-skip + release.yml at https://marketplace.visualstudio.com/manage/publishers/skiplabs (Trusted Publishing tab)."
+          exit 1
       - name: Publish to Open VSX
         if: ${{ env.OVSX_PAT != '' }}
         run: npx --yes ovsx publish --pat "$OVSX_PAT"
