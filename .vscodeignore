@@ -8,7 +8,6 @@ eslint.config.mjs
 .gitignore
 tsconfig.json
 package-lock.json
-vsc-extension-quickstart.md
 *.vsix
 CONTRIBUTING.md
 src/**

@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace via OIDC trusted publishing (`vsce publish --oidc`, no PAT stored), falling back to the `VSCE_PAT` secret if the OIDC exchange fails
+- Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace via OIDC trusted publishing (`vsce publish --oidc`, no PAT stored), falling back to the `VSCE_PAT` secret if the OIDC exchange fails; `workflow_dispatch` runs the checks and packaging only (no publish), and CI lints the workflows with actionlint
+- Release workflow uses `softprops/action-gh-release` v3 and CI runs on Node 24 with actions/checkout and actions/setup-node v7
+- Dev toolchain upgrades: ESLint 10 (flat config) with typescript-eslint 8.75, `@types/node` 26, `@vscode/test-cli` 0.0.16; `@types/vscode` 1.150 with `engines.vscode` raised to `^1.150.0`
+- Grammar: hardened to match `SkipLexer.sk` (numeric literals, template-string escapes, doc comments, annotations, `!`/`.!` operators) and new keywords: `never` type, contextual `open` modifier, `#forEachConcreteChild` macro; `memoized` is highlighted as a function modifier again
+- Language configuration: indentation rules, doc-comment onEnter rules, and module folding markers
 
 ## 0.0.7
 
