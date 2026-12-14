@@ -42,9 +42,15 @@
         },
         "skip.maxFilesToSearch": {
           "type": "number",
-          "default": 200,
+          "default": 2000,
           "minimum": 1,
-          "description": "Maximum number of .sk files scanned for go-to-definition, references, workspace symbols, and rename."
+          "description": "Maximum number of .sk files indexed for go-to-definition, references, workspace symbols, and rename."
+        },
+        "skip.searchTimeBudgetMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 0,
+          "description": "Wallclock budget in milliseconds for indexing files on a cold cache; in-flight reads still finish. 0 disables the budget."
         }
       }
     },

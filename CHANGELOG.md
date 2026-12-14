@@ -3,7 +3,10 @@
 ## Unreleased
 
 - New language features: document highlights, find-all-references (Shift+F12), workspace-wide symbol search (Ctrl+T), and project-wide rename (F2)
-- Go-to-definition, references, and rename now run off a cached per-file symbol index (comments/strings masked out): repeat lookups are instant and comment/string false positives are gone; new `skip.maxFilesToSearch` setting (default 200)
+- Go-to-definition, references, and rename now run off a cached per-file symbol index (comments/strings masked out): repeat lookups are instant and comment/string false positives are gone; search defaults to 2000 files (`skip.maxFilesToSearch`) with a wallclock budget on cold index passes (`skip.searchTimeBudgetMs`, default 2000)
+- Hover a symbol to preview its declaration (kind + source line)
+- Grammar: call sites highlighted (`entity.name.function.call`); folding markers now cover `class`/`trait`/`fun` blocks in addition to modules
+- CI runs `npm audit --omit=dev`; a daily stale bot marks old issues/PRs (60 days) and closes them after 7 more
 - Snippets for module, module alias, class, trait, function, memoized function, and main
 - Formatting robustness: kill `skfmt` after 30s if it hangs
 - Definition and workspace-symbol scans read files directly instead of opening editors

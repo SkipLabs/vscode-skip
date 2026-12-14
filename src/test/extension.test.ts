@@ -2,6 +2,7 @@ import * as assert from "assert";
 import * as vscode from "vscode";
 import {
   documentHighlightProvider,
+  documentHoverProvider,
   documentRenameProvider,
 } from "../extension";
 
@@ -250,6 +251,28 @@ suite("Skip extension", () => {
     >("vscode.executeWorkspaceSymbolProvider", "real");
     assert.ok(Array.isArray(real));
     assert.ok(real.some((s) => s.name === "real"));
+  });
+
+  test("hover shows the declaration of the symbol", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder, "expected test workspace folder to be open");
+    const sampleUri = vscode.Uri.joinPath(folder.uri, "sample.sk");
+    const doc = await vscode.workspace.openTextDocument(sampleUri);
+    const token = new vscode.CancellationTokenSource().token;
+    const hover = await documentHoverProvider.provideHover(
+      doc,
+      new vscode.Position(5, 3),
+      token,
+    );
+    assert.ok(hover, "expected a hover for helper");
+    const text = hover.contents
+      .map((c) => (typeof c === "string" ? c : c.value))
+      .join("\n");
+    assert.ok(text.includes("helper"), `hover should name helper: ${text}`);
+    assert.ok(
+      text.includes("fun helper"),
+      `hover should show the declaration line: ${text}`,
+    );
   });
 
   test("rejects invalid rename identifiers", async () => {

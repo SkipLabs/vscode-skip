@@ -383,7 +383,10 @@ class SkIndex {
   private readonly fileListTtlMs = 10_000;
   private readonly disposables: vscode.Disposable[] = [];
 
-  constructor(private readonly maxFiles: () => number) {
+  constructor(
+    private readonly maxFiles: () => number,
+    private readonly budgetMs: () => number,
+  ) {
     const watcher = vscode.workspace.createFileSystemWatcher("**/*.sk");
     this.disposables.push(
       watcher,
@@ -484,12 +487,17 @@ class SkIndex {
   ): Promise<Map<string, FileIndex>> {
     const out = new Map<string, FileIndex>();
     const concurrency = 8;
+    // Wallclock budget: once a cold index pass exceeds the budget, stop
+    // starting new file reads (in-flight ones still finish).
+    const budget = this.budgetMs();
+    const start = Date.now();
     let next = 0;
     const workers = Array.from(
       { length: Math.min(concurrency, uris.length) },
       async () => {
         while (next < uris.length) {
           if (token.isCancellationRequested) return;
+          if (budget > 0 && Date.now() - start > budget) return;
           const uri = uris[next++];
           if (!uri) continue;
           const entry = await this.getEntry(uri, token);
@@ -506,10 +514,15 @@ let sharedIndex: SkIndex | undefined;
 
 function getIndex(): SkIndex {
   if (!sharedIndex) {
-    sharedIndex = new SkIndex(() =>
-      vscode.workspace
-        .getConfiguration("skip")
-        .get<number>("maxFilesToSearch", 200),
+    sharedIndex = new SkIndex(
+      () =>
+        vscode.workspace
+          .getConfiguration("skip")
+          .get<number>("maxFilesToSearch", 2000),
+      () =>
+        vscode.workspace
+          .getConfiguration("skip")
+          .get<number>("searchTimeBudgetMs", 2000),
     );
   }
   return sharedIndex;
@@ -825,6 +838,67 @@ const workspaceSymbolProvider: vscode.WorkspaceSymbolProvider = {
   },
 };
 
+function declKindLabel(kind: string): string {
+  switch (kind) {
+    case "module":
+      return "module";
+    case "class":
+    case "|":
+      return "class";
+    case "trait":
+      return "trait";
+    case "type":
+      return "type";
+    case "const":
+      return "const";
+    default:
+      return "function";
+  }
+}
+
+export const documentHoverProvider: vscode.HoverProvider = {
+  async provideHover(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.Hover | undefined> {
+    const range = document.getWordRangeAtPosition(position);
+    if (range === undefined) {
+      return undefined;
+    }
+    const word = document.getText(range);
+    if (word === "") {
+      return undefined;
+    }
+    const index = getIndex();
+    const uris = await index.listFiles(skExcludeFor(document), token);
+    const entries = await index.getEntries(uris, token);
+    const found: { entry: FileIndex; d: IndexedDecl }[] = [];
+    for (const entry of entries.values()) {
+      for (const d of entry.declarations.get(word) ?? []) {
+        found.push({ entry, d });
+        if (found.length >= 3) break;
+      }
+      if (found.length >= 3) break;
+    }
+    if (found.length === 0 || !found[0]) {
+      return undefined;
+    }
+    const first = found[0];
+    const lineNo = positionAtOffset(first.entry.starts, first.d.offset).line;
+    const lineText = (first.entry.text.split("\n")[lineNo] ?? "").trim();
+    const md = new vscode.MarkdownString();
+    md.appendMarkdown(`**${declKindLabel(first.d.kind)}** \`${word}\``);
+    if (found.length > 1) {
+      md.appendMarkdown(` — ${found.length} definitions`);
+    }
+    if (lineText !== "") {
+      md.appendMarkdown("\n\n```skip\n" + lineText + "\n```");
+    }
+    return new vscode.Hover(md, range);
+  },
+};
+
 const VALID_IDENTIFIER = /^[A-Za-z_]\w*$/;
 
 export const documentRenameProvider: vscode.RenameProvider = {
@@ -901,6 +975,7 @@ export function activate(context: vscode.ExtensionContext) {
       skipBuffers,
       documentRenameProvider,
     ),
+    vscode.languages.registerHoverProvider(skipBuffers, documentHoverProvider),
   );
 }
 
