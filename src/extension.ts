@@ -737,7 +737,7 @@ const referenceProvider: vscode.ReferenceProvider = {
   },
 };
 
-const documentHighlightProvider: vscode.DocumentHighlightProvider = {
+export const documentHighlightProvider: vscode.DocumentHighlightProvider = {
   provideDocumentHighlights(
     document: vscode.TextDocument,
     position: vscode.Position,

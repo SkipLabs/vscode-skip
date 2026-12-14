@@ -1,6 +1,9 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { documentRenameProvider } from "../extension";
+import {
+  documentHighlightProvider,
+  documentRenameProvider,
+} from "../extension";
 
 suite("Skip extension", () => {
   test("activates for skip documents", async () => {
@@ -144,13 +147,13 @@ suite("Skip extension", () => {
         "",
       ].join("\n"),
     });
-    const highlights = await vscode.commands.executeCommand<
-      vscode.DocumentHighlight[]
-    >(
-      "vscode.executeDocumentHighlightProvider",
-      doc.uri,
-      new vscode.Position(1, 5),
-    );
+    const token = new vscode.CancellationTokenSource().token;
+    const highlights =
+      await documentHighlightProvider.provideDocumentHighlights(
+        doc,
+        new vscode.Position(1, 5),
+        token,
+      );
     assert.ok(Array.isArray(highlights));
     assert.strictEqual(
       highlights.length,
