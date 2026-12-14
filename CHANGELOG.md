@@ -1,6 +1,6 @@
 # Change Log
 
-## Unreleased
+## 0.0.9
 
 - New language features: document highlights, find-all-references (Shift+F12), workspace-wide symbol search (Ctrl+T), and project-wide rename (F2)
 - Go-to-definition, references, and rename now run off a cached per-file symbol index (comments/strings masked out): repeat lookups are instant and comment/string false positives are gone; search defaults to 2000 files (`skip.maxFilesToSearch`) with a wallclock budget on cold index passes (`skip.searchTimeBudgetMs`, default 2000)
