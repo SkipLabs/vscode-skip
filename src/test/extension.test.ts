@@ -275,6 +275,31 @@ suite("Skip extension", () => {
     );
   });
 
+  test("refuses to rename keywords", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder, "expected test workspace folder to be open");
+    const sampleUri = vscode.Uri.joinPath(folder.uri, "sample.sk");
+    const doc = await vscode.workspace.openTextDocument(sampleUri);
+    const token = new vscode.CancellationTokenSource().token;
+    // Position (2, 1) sits on the `fun` keyword in "fun helper(): void {}"
+    assert.strictEqual(
+      await documentRenameProvider.prepareRename?.(
+        doc,
+        new vscode.Position(2, 1),
+        token,
+      ),
+      undefined,
+    );
+    await assert.rejects(async () => {
+      await documentRenameProvider.provideRenameEdits(
+        doc,
+        new vscode.Position(2, 1),
+        "renamed",
+        token,
+      );
+    }, /Cannot rename the keyword 'fun'/);
+  });
+
   test("rejects invalid rename identifiers", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder, "expected test workspace folder to be open");

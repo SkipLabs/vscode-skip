@@ -184,7 +184,7 @@ function maskCommentsAndStrings(text: string): string {
   const out = text.split("");
   const n = text.length;
   const blank = (j: number): void => {
-    if (out[j] !== "\n" && j < n) out[j] = " ";
+    if (j >= 0 && j < n && out[j] !== "\n") out[j] = " ";
   };
   let i = 0;
   let state: "code" | "line" | "block" | "dq" | "sq" | "tpl" = "code";
@@ -533,6 +533,22 @@ function skExcludeFor(document: vscode.TextDocument): string {
   return inTests ? "**/target/**" : "**/{target,tests}/**";
 }
 
+/**
+ * Lists and indexes the workspace .sk files, always including the current
+ * document (findFiles misses untitled or out-of-workspace files).
+ */
+async function indexedEntriesFor(
+  document: vscode.TextDocument,
+  token: vscode.CancellationToken,
+): Promise<Map<string, FileIndex>> {
+  const index = getIndex();
+  const uris = await index.listFiles(skExcludeFor(document), token);
+  if (!uris.some((u) => u.toString() === document.uri.toString())) {
+    uris.push(document.uri);
+  }
+  return index.getEntries(uris, token);
+}
+
 // ---------------------------------------------------------------------------
 // Providers
 // ---------------------------------------------------------------------------
@@ -682,9 +698,7 @@ const documentDefinitionProvider: vscode.DefinitionProvider = {
     if (word === "") {
       return [];
     }
-    const index = getIndex();
-    const uris = await index.listFiles(skExcludeFor(document), token);
-    const entries = await index.getEntries(uris, token);
+    const entries = await indexedEntriesFor(document, token);
     // Current file first, then the rest: most definitions are local.
     const ordered = [...entries.entries()].sort(
       (a, b) =>
@@ -723,9 +737,7 @@ const referenceProvider: vscode.ReferenceProvider = {
     if (word === "") {
       return [];
     }
-    const index = getIndex();
-    const uris = await index.listFiles(skExcludeFor(document), token);
-    const entries = await index.getEntries(uris, token);
+    const entries = await indexedEntriesFor(document, token);
     const results: vscode.Location[] = [];
     for (const [key, entry] of entries) {
       const occ = entry.occurrences.get(word);
@@ -750,6 +762,9 @@ const referenceProvider: vscode.ReferenceProvider = {
   },
 };
 
+let highlightCache:
+  { key: string; version: number; entry: FileIndex } | undefined;
+
 export const documentHighlightProvider: vscode.DocumentHighlightProvider = {
   provideDocumentHighlights(
     document: vscode.TextDocument,
@@ -763,7 +778,20 @@ export const documentHighlightProvider: vscode.DocumentHighlightProvider = {
     if (word === "") {
       return [];
     }
-    const entry = indexText(document.getText());
+    // Cache the per-document index across cursor moves; rebuilt on change.
+    const key = document.uri.toString();
+    if (
+      !highlightCache ||
+      highlightCache.key !== key ||
+      highlightCache.version !== document.version
+    ) {
+      highlightCache = {
+        key,
+        version: document.version,
+        entry: indexText(document.getText()),
+      };
+    }
+    const entry = highlightCache.entry;
     const occ = entry.occurrences.get(word) ?? [];
     return occ.map(
       (off) =>
@@ -811,16 +839,13 @@ const workspaceSymbolProvider: vscode.WorkspaceSymbolProvider = {
         break;
       }
       const uri = vscode.Uri.parse(key);
+      let container = "";
       for (const d of entry.orderedDecls) {
+        if (d.kind === "module" || d.kind === "class" || d.kind === "trait") {
+          container = d.name;
+        }
         if (needle !== "" && !d.name.toLowerCase().includes(needle)) {
           continue;
-        }
-        let container = "";
-        for (const o of entry.orderedDecls) {
-          if (o.offset >= d.offset) break;
-          if (o.kind === "module" || o.kind === "class" || o.kind === "trait") {
-            container = o.name;
-          }
         }
         results.push(
           new vscode.SymbolInformation(
@@ -870,9 +895,7 @@ export const documentHoverProvider: vscode.HoverProvider = {
     if (word === "") {
       return undefined;
     }
-    const index = getIndex();
-    const uris = await index.listFiles(skExcludeFor(document), token);
-    const entries = await index.getEntries(uris, token);
+    const entries = await indexedEntriesFor(document, token);
     const found: { entry: FileIndex; d: IndexedDecl }[] = [];
     for (const entry of entries.values()) {
       for (const d of entry.declarations.get(word) ?? []) {
@@ -886,7 +909,9 @@ export const documentHoverProvider: vscode.HoverProvider = {
     }
     const first = found[0];
     const lineNo = positionAtOffset(first.entry.starts, first.d.offset).line;
-    const lineText = (first.entry.text.split("\n")[lineNo] ?? "").trim();
+    const lineText = (first.entry.text.split("\n")[lineNo] ?? "")
+      .trim()
+      .replaceAll("`", "'");
     const md = new vscode.MarkdownString();
     md.appendMarkdown(`**${declKindLabel(first.d.kind)}** \`${word}\``);
     if (found.length > 1) {
@@ -901,12 +926,62 @@ export const documentHoverProvider: vscode.HoverProvider = {
 
 const VALID_IDENTIFIER = /^[A-Za-z_]\w*$/;
 
+// Reserved words (skiplang/skip src/frontend/keywords.sk) can never be
+// identifiers, so renaming them would corrupt code project-wide.
+const RESERVED_WORDS = new Set([
+  "as",
+  "async",
+  "await",
+  "break",
+  "catch",
+  "children",
+  "class",
+  "const",
+  "continue",
+  "do",
+  "else",
+  "extends",
+  "false",
+  "for",
+  "fun",
+  "if",
+  "in",
+  "loop",
+  "macro",
+  "module",
+  "mutable",
+  "native",
+  "private",
+  "protected",
+  "readonly",
+  "return",
+  "static",
+  "this",
+  "throw",
+  "trait",
+  "true",
+  "try",
+  "uses",
+  "void",
+  "while",
+  "yield",
+  "overridable",
+  "memoized",
+  "frozen",
+  "deferred",
+  "untracked",
+  "final",
+]);
+
 export const documentRenameProvider: vscode.RenameProvider = {
   prepareRename(
     document: vscode.TextDocument,
     position: vscode.Position,
   ): vscode.Range | undefined {
-    return document.getWordRangeAtPosition(position);
+    const range = document.getWordRangeAtPosition(position);
+    if (range === undefined) return undefined;
+    if (RESERVED_WORDS.has(document.getText(range))) return undefined;
+    return range;
   },
   async provideRenameEdits(
     document: vscode.TextDocument,
@@ -922,10 +997,11 @@ export const documentRenameProvider: vscode.RenameProvider = {
       throw new Error(`'${newName}' is not a valid Skip identifier.`);
     }
     const word = document.getText(range);
-    const index = getIndex();
+    if (RESERVED_WORDS.has(word)) {
+      throw new Error(`Cannot rename the keyword '${word}'.`);
+    }
     const edit = new vscode.WorkspaceEdit();
-    const uris = await index.listFiles(skExcludeFor(document), token);
-    const entries = await index.getEntries(uris, token);
+    const entries = await indexedEntriesFor(document, token);
     for (const [key, entry] of entries) {
       const occ = entry.occurrences.get(word);
       if (!occ) continue;
