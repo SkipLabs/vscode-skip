@@ -3,7 +3,7 @@
   "displayName": "SkipLang",
   "description": "Language support for the Skip programming language (syntax highlighting, formatting, symbols, and go-to-definition)",
   "publisher": "skiplabs",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "readme": "README.md",
   "author": {
     "name": "SkipLabs"

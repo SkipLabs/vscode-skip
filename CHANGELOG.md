@@ -1,6 +1,6 @@
 # Change Log
 
-## Unreleased
+## 0.0.8
 
 - Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace via OIDC trusted publishing (`vsce publish --oidc`, no PAT stored), falling back to the `VSCE_PAT` secret if the OIDC exchange fails; `workflow_dispatch` runs the checks and packaging only (no publish), and CI lints the workflows with actionlint
 - Release workflow uses `softprops/action-gh-release` v3 and CI runs on Node 24 with actions/checkout and actions/setup-node v7
