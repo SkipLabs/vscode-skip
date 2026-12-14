@@ -1,0 +1,42 @@
+{
+  "Module": {
+    "prefix": "module",
+    "body": ["module ${1:Name};", "", "$0", "", "module end;"],
+    "description": "Module block"
+  },
+  "Module alias": {
+    "prefix": "alias",
+    "body": "module alias ${1:Alias} = ${2:Target};",
+    "description": "Module alias"
+  },
+  "Class": {
+    "prefix": "class",
+    "body": ["class ${1:Name} {", "\t$0", "}"],
+    "description": "Class definition"
+  },
+  "Trait": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Name} {",
+      "\tfun ${2:method}(${3}): ${4:Unit};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Trait definition"
+  },
+  "Function": {
+    "prefix": "fun",
+    "body": ["fun ${1:name}(${2}): ${3:Unit} {", "\t$0", "}"],
+    "description": "Function definition"
+  },
+  "Memoized function": {
+    "prefix": "fun memoized",
+    "body": ["fun memoized ${1:name}(${2}): ${3:Unit} {", "\t$0", "}"],
+    "description": "Memoized function definition"
+  },
+  "Main function": {
+    "prefix": "main",
+    "body": ["fun main(): void {", "\t$0", "}"],
+    "description": "Main function"
+  }
+}

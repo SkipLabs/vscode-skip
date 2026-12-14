@@ -1,0 +1,8 @@
+module Traps;
+
+// fun ghost(): void {}
+/* class Phantom {} */
+fun real(): void {}
+const s: String = "fun fake(): void {}";
+
+module end;

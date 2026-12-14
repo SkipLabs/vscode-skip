@@ -1,5 +1,19 @@
 # Change Log
 
+## Unreleased
+
+- New language features: document highlights, find-all-references (Shift+F12), workspace-wide symbol search (Ctrl+T), and project-wide rename (F2)
+- Go-to-definition, references, and rename now run off a cached per-file symbol index (comments/strings masked out): repeat lookups are instant and comment/string false positives are gone; search defaults to 2000 files (`skip.maxFilesToSearch`) with a wallclock budget on cold index passes (`skip.searchTimeBudgetMs`, default 2000)
+- Hover a symbol to preview its declaration (kind + source line)
+- Grammar: call sites highlighted (`entity.name.function.call`); folding markers now cover `class`/`trait`/`fun` blocks in addition to modules
+- CI runs `npm audit --omit=dev`; a daily stale bot marks old issues/PRs (60 days) and closes them after 7 more
+- Snippets for module, module alias, class, trait, function, memoized function, and main
+- Formatting robustness: kill `skfmt` after 30s if it hangs
+- Definition and workspace-symbol scans read files directly instead of opening editors
+- Marketplace listing: extension icon, README badges, and a Marketplace install link
+- Repo hygiene: PR and issue templates, grouped Dependabot updates with PR limits, and an "Extension Tests" launch config
+- Release workflow also publishes to Open VSX via OIDC trusted publishing when configured (falls back to `OVSX_PAT`)
+
 ## 0.0.8
 
 - Automated releases: pushing a `v*` tag builds the vsix, creates a GitHub release, and publishes to the VS Code Marketplace via OIDC trusted publishing (`vsce publish --oidc`, no PAT stored), falling back to the `VSCE_PAT` secret if the OIDC exchange fails; `workflow_dispatch` runs the checks and packaging only (no publish), and CI lints the workflows with actionlint

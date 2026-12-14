@@ -28,8 +28,8 @@
   ],
   "folding": {
     "markers": {
-      "start": "^\\s*module\\s+(?!alias\\b|end\\b)[a-zA-Z_][a-zA-Z0-9_]*\\s*;",
-      "end": "^\\s*module\\s+end\\s*;"
+      "start": "^\\s*(?:module\\s+(?!alias\\b|end\\b)[a-zA-Z_][a-zA-Z0-9_]*\\s*;|(?:class|trait|fun)\\b[^\\n]*\\{)",
+      "end": "^\\s*(?:module\\s+end\\s*;|\\})"
     }
   },
   "indentationRules": {

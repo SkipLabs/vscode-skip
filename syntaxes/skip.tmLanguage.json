@@ -268,6 +268,11 @@
     "identifiers": {
       "patterns": [
         {
+          "comment": "Function/constructor call site",
+          "match": "\\b[A-Za-z_][[:word:]]*(?=\\s*\\()",
+          "name": "entity.name.function.call.skip"
+        },
+        {
           "comment": "Wildcard underscore",
           "match": "\\b_\\b",
           "name": "constant.language.wildcard.skip"

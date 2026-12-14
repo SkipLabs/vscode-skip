@@ -20,6 +20,7 @@
   },
   "homepage": "https://github.com/SkipLabs/vscode-skip#readme",
   "license": "MIT",
+  "icon": "images/icon.png",
   "keywords": [
     "Skip",
     "SkipLabs",
@@ -38,6 +39,18 @@
           "type": "string",
           "default": "skfmt",
           "description": "Path to the skfmt executable used to format Skip files."
+        },
+        "skip.maxFilesToSearch": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 1,
+          "description": "Maximum number of .sk files indexed for go-to-definition, references, workspace symbols, and rename."
+        },
+        "skip.searchTimeBudgetMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 0,
+          "description": "Wallclock budget in milliseconds for indexing files on a cold cache; in-flight reads still finish. 0 disables the budget."
         }
       }
     },
@@ -59,6 +72,12 @@
         "language": "skip",
         "scopeName": "source.skip",
         "path": "./syntaxes/skip.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "skip",
+        "path": "./snippets/skip.json"
       }
     ]
   },
