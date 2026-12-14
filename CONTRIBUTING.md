@@ -2,6 +2,8 @@
 
 Open this repository in VSCode. Run `Run Extension`.
 
+From the CLI: `npm ci`, then `npm run compile`, `npm run lint`, `npx prettier --check .`, and `npm test` (on headless Linux use `xvfb-run -a npm test`). CI runs the same checks plus actionlint on the workflows.
+
 # Publish
 
 Releases are automated: pushing a tag like `v0.0.8` runs the `Release` workflow, which runs the checks, builds the `.vsix`, creates a GitHub release with the vsix attached, and publishes to the VS Code Marketplace.
@@ -19,5 +21,7 @@ To cut a release:
 1. Bump `version` in `package.json` and add a `CHANGELOG.md` entry
 2. Commit and push to `main`
 3. `git tag v0.0.8 && git push origin v0.0.8`
+
+Only `v*` tag pushes publish; a manual `workflow_dispatch` run executes the checks and packaging but does not create a release or publish.
 
 Manual fallback: run `npx vsce package` and upload the vsix at https://marketplace.visualstudio.com/manage/publishers/skiplabs

@@ -56,7 +56,7 @@ This extension brings Skip language support to VS Code, including syntax highlig
 
 ### Required
 
-- VS Code 1.89.0 or higher
+- VS Code 1.150.0 or higher
 
 ### Optional
 
@@ -76,8 +76,8 @@ This extension brings Skip language support to VS Code, including syntax highlig
 
 ### Prerequisites
 
-- Node.js 18.x or higher
-- npm or yarn
+- Node.js 22 or higher (CI uses Node 24)
+- npm
 
 ### Setup
 
@@ -86,13 +86,13 @@ This extension brings Skip language support to VS Code, including syntax highlig
 git clone https://github.com/SkipLabs/vscode-skip.git
 cd vscode-skip
 
-# Install dependencies
-npm install
+# Install dependencies (lockfile is committed; npm ci is reproducible)
+npm ci
 
 # Compile TypeScript
 npm run compile
 
-# Run tests
+# Run tests (on headless Linux use: xvfb-run -a npm test)
 npm run test
 ```
 
@@ -122,7 +122,7 @@ npm run test
 **Extension not activating**
 
 - Ensure you're working with `.sk` files
-- Check that VS Code version is 1.89.0 or higher
+- Check that VS Code version is 1.150.0 or higher
 
 **Formatting not working**
 
