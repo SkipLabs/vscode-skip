@@ -1,6 +1,8 @@
 import { execFile } from "child_process";
 import * as vscode from "vscode";
 
+const SKFMT_TIMEOUT_MS = 30_000;
+
 function formatSkipFile(
   skfmtPath: string,
   fileName: string,
@@ -11,7 +13,12 @@ function formatSkipFile(
     const child = execFile(
       skfmtPath,
       ["--assume-filename", fileName],
-      { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+      {
+        encoding: "utf8",
+        maxBuffer: 10 * 1024 * 1024,
+        timeout: SKFMT_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+      },
       (error, stdout, stderr) => {
         cancelDisposable.dispose();
         if (error) {
@@ -129,12 +136,53 @@ function isInsideBraceBlock(
   return sawOpenBrace && depth > 0;
 }
 
+function createSymbolRegex(): RegExp {
+  return new RegExp(
+    "(?<!\\/\\/\\s*)(?:\\b(?<kind1>class|const|fun|module|trait|type)\\s+\\.?(?<name1>\\w+)|(?<kind2>\\|)\\s*\\.?(?<name2>\\w+)\\s*\\((?!.+->))",
+    "dg",
+  );
+}
+
+function lineStartsOf(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\n") {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function positionAtOffset(starts: number[], offset: number): vscode.Position {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((starts[mid] ?? 0) <= offset) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return new vscode.Position(lo, offset - (starts[lo] ?? 0));
+}
+
+function rangeOf(starts: number[], start: number, end: number): vscode.Range {
+  return new vscode.Range(
+    positionAtOffset(starts, start),
+    positionAtOffset(starts, end),
+  );
+}
+
+function escapeRegExp(word: string): string {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 const documentSymbolProvider: vscode.DocumentSymbolProvider = {
   provideDocumentSymbols(
     document: vscode.TextDocument,
   ): vscode.DocumentSymbol[] {
-    const symbolRE =
-      /(?<!\/\/\s*)(?:\b(?<kind1>class|const|fun|module|trait|type)\s+\.?(?<name1>\w+)|(?<kind2>\|)\s*\.?(?<name2>\w+)\s*\((?!.+->))/dg;
+    const symbolRE = createSymbolRegex();
 
     const text = document.getText();
     const roots: vscode.DocumentSymbol[] = [];
@@ -250,23 +298,29 @@ const documentSymbolProvider: vscode.DocumentSymbolProvider = {
   },
 };
 
-const addDefinitionsInDocument = (
+async function readSkFile(uri: vscode.Uri): Promise<string> {
+  const bytes = await vscode.workspace.fs.readFile(uri);
+  return Buffer.from(bytes).toString("utf8");
+}
+
+const addDefinitionsInText = (
   add: (loc: vscode.Location) => boolean,
-  document: vscode.TextDocument,
+  uri: vscode.Uri,
+  text: string,
   word: string,
   token: vscode.CancellationToken,
 ): boolean => {
-  const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const symbolRE = new RegExp(
-    `(?<!\\/\\/\\s*)(?:\\b(?:class|const|fun|module|trait|type)\\s+\\.?${escapedWord}\\b|\\|\\s*\\.?${escapedWord}\\s*\\((?!.+->))`,
+    `(?<!\\/\\/\\s*)(?:\\b(?:class|const|fun|module|trait|type)\\s+\\.?${escapeRegExp(word)}\\b|\\|\\s*\\.?${escapeRegExp(word)}\\s*\\((?!.+->))`,
     "dg",
   );
-  const text = document.getText();
+  const starts = lineStartsOf(text);
   let match;
   while ((match = symbolRE.exec(text)) !== null) {
     if (token.isCancellationRequested) return false;
-    const pos = document.positionAt(match.index);
-    if (!add(new vscode.Location(document.uri, pos))) return false;
+    const pos = positionAtOffset(starts, match.index);
+    if (!add(new vscode.Location(uri, pos))) return false;
+    if (match[0].length === 0) symbolRE.lastIndex++;
   }
   return true;
 };
@@ -300,17 +354,208 @@ const documentDefinitionProvider: vscode.DefinitionProvider = {
       results.push(loc);
       return results.length < MAX_RESULTS;
     };
-    if (addDefinitionsInDocument(add, document, word, token)) {
+    if (
+      addDefinitionsInText(add, document.uri, document.getText(), word, token)
+    ) {
       for (const file of files) {
         if (token.isCancellationRequested) break;
         if (file.toString() === document.uri.toString()) {
           continue;
         }
-        const fileDocument = await vscode.workspace.openTextDocument(file);
-        if (!addDefinitionsInDocument(add, fileDocument, word, token)) break;
+        try {
+          const text = await readSkFile(file);
+          if (!addDefinitionsInText(add, file, text, word, token)) break;
+        } catch {
+          // File disappeared or is unreadable; skip it.
+          continue;
+        }
       }
     }
     return results;
+  },
+};
+
+const documentHighlightProvider: vscode.DocumentHighlightProvider = {
+  provideDocumentHighlights(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken,
+  ): vscode.DocumentHighlight[] {
+    const range = document.getWordRangeAtPosition(position);
+    if (range === undefined) {
+      return [];
+    }
+    const word = document.getText(range);
+    if (word === "") {
+      return [];
+    }
+    const re = new RegExp(`\\b${escapeRegExp(word)}\\b`, "g");
+    const text = document.getText();
+    const starts = lineStartsOf(text);
+    const highlights: vscode.DocumentHighlight[] = [];
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      if (token.isCancellationRequested) break;
+      highlights.push(
+        new vscode.DocumentHighlight(
+          rangeOf(starts, match.index, match.index + match[0].length),
+          vscode.DocumentHighlightKind.Read,
+        ),
+      );
+      if (match[0].length === 0) re.lastIndex++;
+    }
+    return highlights;
+  },
+};
+
+function workspaceSymbolKind(rawKind: string): vscode.SymbolKind {
+  switch (rawKind) {
+    case "module":
+      return vscode.SymbolKind.Module;
+    case "class":
+    case "|":
+      return vscode.SymbolKind.Class;
+    case "trait":
+      return vscode.SymbolKind.Interface;
+    case "type":
+      return vscode.SymbolKind.Struct;
+    case "const":
+      return vscode.SymbolKind.Constant;
+    default:
+      return vscode.SymbolKind.Function;
+  }
+}
+
+const workspaceSymbolProvider: vscode.WorkspaceSymbolProvider = {
+  async provideWorkspaceSymbols(
+    query: string,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.SymbolInformation[]> {
+    const MAX_FILES_TO_SEARCH = 200;
+    const MAX_RESULTS = 200;
+    const files = await vscode.workspace.findFiles(
+      "**/*.sk",
+      "**/{target,tests}/**",
+      MAX_FILES_TO_SEARCH,
+      token,
+    );
+    const needle = query.toLowerCase();
+    const results: vscode.SymbolInformation[] = [];
+    for (const file of files) {
+      if (token.isCancellationRequested || results.length >= MAX_RESULTS) {
+        break;
+      }
+      let text: string;
+      try {
+        text = await readSkFile(file);
+      } catch {
+        continue;
+      }
+      const starts = lineStartsOf(text);
+      let container = "";
+      for (const match of text.matchAll(createSymbolRegex())) {
+        const groups = match.groups;
+        const indices = match.indices?.groups;
+        if (
+          groups === undefined ||
+          indices === undefined ||
+          match.index === undefined
+        ) {
+          continue;
+        }
+        const rawKind = groups["kind1"] ?? groups["kind2"];
+        const name = groups["name1"] ?? groups["name2"];
+        const nameIndices = indices["name1"] ?? indices["name2"];
+        if (name === undefined || nameIndices === undefined) {
+          continue;
+        }
+        if (rawKind === "module" && name === "end") {
+          container = "";
+          continue;
+        }
+        if (needle !== "" && !name.toLowerCase().includes(needle)) {
+          continue;
+        }
+        if (
+          rawKind === "module" ||
+          rawKind === "class" ||
+          rawKind === "trait"
+        ) {
+          container = name;
+        }
+        results.push(
+          new vscode.SymbolInformation(
+            name,
+            workspaceSymbolKind(rawKind ?? ""),
+            rangeOf(starts, nameIndices[0], nameIndices[1]),
+            file,
+            container,
+          ),
+        );
+      }
+    }
+    return results;
+  },
+};
+
+const VALID_IDENTIFIER = /^[A-Za-z_]\w*$/;
+
+export const documentRenameProvider: vscode.RenameProvider = {
+  prepareRename(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+  ): vscode.Range | undefined {
+    return document.getWordRangeAtPosition(position);
+  },
+  async provideRenameEdits(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    newName: string,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.WorkspaceEdit> {
+    const range = document.getWordRangeAtPosition(position);
+    if (range === undefined) {
+      throw new Error("No symbol at the current position.");
+    }
+    if (!VALID_IDENTIFIER.test(newName)) {
+      throw new Error(`'${newName}' is not a valid Skip identifier.`);
+    }
+    const word = document.getText(range);
+    const re = new RegExp(`\\b${escapeRegExp(word)}\\b`, "g");
+    const edit = new vscode.WorkspaceEdit();
+    const applyToText = (uri: vscode.Uri, text: string): void => {
+      const starts = lineStartsOf(text);
+      re.lastIndex = 0;
+      let match;
+      while ((match = re.exec(text)) !== null) {
+        if (token.isCancellationRequested) break;
+        edit.replace(
+          uri,
+          rangeOf(starts, match.index, match.index + match[0].length),
+          newName,
+        );
+        if (match[0].length === 0) re.lastIndex++;
+      }
+    };
+    applyToText(document.uri, document.getText());
+    const inTests = /(^|[/\\])tests[/\\]/.test(document.fileName);
+    const exclude = inTests ? "**/target/**" : "**/{target,tests}/**";
+    const files = await vscode.workspace.findFiles(
+      "**/*.sk",
+      exclude,
+      200,
+      token,
+    );
+    for (const file of files) {
+      if (token.isCancellationRequested) break;
+      if (file.toString() === document.uri.toString()) continue;
+      try {
+        applyToText(file, await readSkFile(file));
+      } catch {
+        continue;
+      }
+    }
+    return edit;
   },
 };
 
@@ -337,6 +582,23 @@ export function activate(context: vscode.ExtensionContext) {
       documentDefinitionProvider,
     );
   context.subscriptions.push(definitionProviderDisposable);
+
+  const highlightProviderDisposable =
+    vscode.languages.registerDocumentHighlightProvider(
+      skipBuffers,
+      documentHighlightProvider,
+    );
+  context.subscriptions.push(highlightProviderDisposable);
+
+  const workspaceSymbolProviderDisposable =
+    vscode.languages.registerWorkspaceSymbolProvider(workspaceSymbolProvider);
+  context.subscriptions.push(workspaceSymbolProviderDisposable);
+
+  const renameProviderDisposable = vscode.languages.registerRenameProvider(
+    skipBuffers,
+    documentRenameProvider,
+  );
+  context.subscriptions.push(renameProviderDisposable);
 }
 
 export function deactivate() {}

@@ -16,6 +16,8 @@ Publishing uses [Marketplace Trusted Publishing](https://aka.ms/vsm/trustedpubli
 
 The workflow prefers `--oidc` and only falls back to the `VSCE_PAT` repository secret if the OIDC exchange fails. Azure DevOps global PATs are retired on 2026-12-01, so delete the `VSCE_PAT` secret once the policy is active. Optional hardening: add `environment: release` to the `release` job (with required reviewers for manual runs) and set the policy's environment field to `release`.
 
+Open VSX: the same release also publishes to [Open VSX](https://open-vsx.org). `ovsx` (>= 1.4) uses OIDC trusted publishing automatically when the job can request an OIDC token (it can), falling back to the `OVSX_PAT` secret. One-time setup: sign in at open-vsx.org, open the `skiplabs` namespace settings, and add a trusted publisher for repository `SkipLabs/vscode-skip` + workflow `release.yml`.
+
 To cut a release:
 
 1. Bump `version` in `package.json` and add a `CHANGELOG.md` entry

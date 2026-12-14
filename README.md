@@ -1,5 +1,10 @@
 # Skip VSCode Extension
 
+[![CI](https://github.com/SkipLabs/vscode-skip/actions/workflows/ci.yml/badge.svg)](https://github.com/SkipLabs/vscode-skip/actions/workflows/ci.yml)
+[![Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/skiplabs.skip)](https://marketplace.visualstudio.com/items?itemName=skiplabs.skip)
+[![Installs](https://img.shields.io/visual-studio-marketplace/i/skiplabs.skip)](https://marketplace.visualstudio.com/items?itemName=skiplabs.skip)
+[![License](https://img.shields.io/github/license/SkipLabs/vscode-skip)](LICENSE)
+
 A comprehensive Visual Studio Code extension providing language support for the Skip programming language.
 
 ## Overview
@@ -31,12 +36,16 @@ This extension brings Skip language support to VS Code, including syntax highlig
 - Jump to symbol definitions across your entire project
 - Cross-file navigation support
 - Intelligent search that excludes build artifacts and test files when appropriate
+- Highlight all occurrences of the symbol under the cursor
+- Workspace-wide symbol search (Ctrl+T / Cmd+T)
+- Rename a symbol everywhere in the project at once (F2)
 
 ### 📝 Language Features
 
 - Comment toggling with `//` and `/* */` block comments
 - Auto-closing brackets, quotes, and parentheses
 - Proper indentation and bracket matching
+- Snippets for modules, classes, traits, and functions
 
 ## Installation
 
@@ -44,7 +53,7 @@ This extension brings Skip language support to VS Code, including syntax highlig
 
 1. Open VS Code
 2. Go to Extensions (Ctrl+Shift+X / Cmd+Shift+X)
-3. Search for "SkipLang"
+3. Search for ["SkipLang"](https://marketplace.visualstudio.com/items?itemName=skiplabs.skip) or open the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=skiplabs.skip)
 4. Click Install
 
 ### From VSIX

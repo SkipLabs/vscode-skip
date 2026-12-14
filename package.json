@@ -20,6 +20,7 @@
   },
   "homepage": "https://github.com/SkipLabs/vscode-skip#readme",
   "license": "MIT",
+  "icon": "images/icon.png",
   "keywords": [
     "Skip",
     "SkipLabs",
@@ -59,6 +60,12 @@
         "language": "skip",
         "scopeName": "source.skip",
         "path": "./syntaxes/skip.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "skip",
+        "path": "./snippets/skip.json"
       }
     ]
   },
